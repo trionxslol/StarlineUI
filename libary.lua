@@ -1,6 +1,9 @@
--- // ModernUI V14 - Glass look, screen blur, readable sliders, version + game label
+-- // ModernUI V15 - Settings tab, themes, saved configs, search, watermark, toast types
 local Library = {}
 Library.Version = "1.0.0"
+Library.Flags = {}                  -- saved controls (toggle, slider, dropdown, textbox)
+Library.NotificationsEnabled = true
+Library.Binding = false             -- true while a keybind is being rebound
 
 -- // Services
 local UserInputService = game:GetService("UserInputService")
@@ -9,6 +12,8 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local MarketplaceService = game:GetService("MarketplaceService")
+local HttpService = game:GetService("HttpService")
+local Stats = game:GetService("Stats")
 local LocalPlayer = Players.LocalPlayer
 
 -- // Cleanup old instances
@@ -52,6 +57,19 @@ local Themes = {
         Stroke = Color3.fromRGB(58, 48, 82)
     }
 }
+Themes["Crimson"] = {
+    Main = Color3.fromRGB(24, 12, 14), Sidebar = Color3.fromRGB(16, 8, 10),
+    Element = Color3.fromRGB(40, 20, 24), Accent = Color3.fromRGB(255, 70, 90),
+    Text = Color3.fromRGB(250, 240, 240), SubText = Color3.fromRGB(170, 140, 145),
+    Stroke = Color3.fromRGB(78, 38, 46)
+}
+Themes["Forest"] = {
+    Main = Color3.fromRGB(12, 22, 16), Sidebar = Color3.fromRGB(8, 15, 11),
+    Element = Color3.fromRGB(20, 36, 26), Accent = Color3.fromRGB(90, 230, 130),
+    Text = Color3.fromRGB(235, 250, 240), SubText = Color3.fromRGB(130, 165, 140),
+    Stroke = Color3.fromRGB(36, 66, 46)
+}
+local ThemeOrder = { "Modern Dark", "Cyberpunk", "Ocean", "Amethyst", "Crimson", "Forest" }
 local CurrentTheme = Themes["Modern Dark"]
 local Themed = {}          -- { {Inst, Prop, Key} }
 local ThemeCallbacks = {}  -- functions that re-render state-dependent colors
@@ -217,8 +235,16 @@ local function UpdateNotifPositions()
     end
 end
 
-function Library:Notify(title, content, duration)
+-- kind: "success" | "warning" | "error" | nil (uses accent color)
+function Library:Notify(title, content, duration, kind)
+    if not Library.NotificationsEnabled then return end
     duration = duration or 3
+    local NotifColors = {
+        success = Color3.fromRGB(90, 220, 130),
+        warning = Color3.fromRGB(255, 190, 80),
+        error = Color3.fromRGB(255, 90, 90)
+    }
+    local kindColor = NotifColors[string.lower(tostring(kind or ""))]
     local index = #ActiveNotifs
     local Notif = Create("Frame", {
         Size = UDim2.new(0, 260, 0, 66), AnchorPoint = Vector2.new(1, 1),
@@ -231,7 +257,7 @@ function Library:Notify(title, content, duration)
     Stroke(Notif)
 
     local Bar = Create("Frame", { Size = UDim2.new(0, 3, 1, 0), BorderSizePixel = 0, Parent = Notif })
-    Theme(Bar, "BackgroundColor3", "Accent")
+    if kindColor then Bar.BackgroundColor3 = kindColor else Theme(Bar, "BackgroundColor3", "Accent") end
 
     MakeLabel(Notif, title, 15, Enum.Font.GothamBold, "Text", {
         Size = UDim2.new(1, -24, 0, 20), Position = UDim2.new(0, 14, 0, 8)
@@ -244,7 +270,7 @@ function Library:Notify(title, content, duration)
     local Timer = Create("Frame", {
         Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2), BorderSizePixel = 0, Parent = Notif
     })
-    Theme(Timer, "BackgroundColor3", "Accent")
+    if kindColor then Timer.BackgroundColor3 = kindColor else Theme(Timer, "BackgroundColor3", "Accent") end
     Tween(Timer, { Size = UDim2.new(0, 0, 0, 2) }, duration, Enum.EasingStyle.Linear)
 
     table.insert(ActiveNotifs, Notif)
@@ -270,6 +296,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
     local function Track(c) table.insert(Connections, c) return c end
 
     local BlurSize = config.BlurSize or 14
+    local UserScale = 1
+    local CurrentThemeName = "Modern Dark"
     local Blur
     if config.Blur ~= false then
         Blur = Create("BlurEffect", { Name = "ModernUIBlur", Size = 0, Parent = Lighting })
@@ -299,6 +327,19 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 190, 200)),
         Rotation = 125, Parent = MainFrame
     })
+
+    -- Animated accent glow bar along the top edge
+    local Glow = Create("Frame", { Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, ZIndex = 5, Parent = MainFrame })
+    Theme(Glow, "BackgroundColor3", "Accent")
+    local GlowGradient = Create("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1)
+        }),
+        Parent = Glow
+    })
+    Track(RunService.RenderStepped:Connect(function()
+        GlowGradient.Offset = Vector2.new(((os.clock() * 0.45) % 2) - 1, 0)
+    end))
 
     -- Sidebar (floating glass panel)
     local Sidebar = Create("Frame", {
@@ -341,8 +382,21 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Size = UDim2.new(1, -44, 0, 14), Position = UDim2.new(0, 44, 0, 22), TextTruncate = Enum.TextTruncate.AtEnd
     })
 
+    local SearchBox = Create("TextBox", {
+        Name = "Search", Size = UDim2.new(1, -24, 0, 26), Position = UDim2.new(0, 12, 0, 60),
+        BackgroundTransparency = 0.3, Text = "", PlaceholderText = "Search...", TextSize = 12,
+        Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, Parent = Sidebar
+    })
+    Theme(SearchBox, "BackgroundColor3", "Element")
+    Theme(SearchBox, "TextColor3", "Text")
+    Theme(SearchBox, "PlaceholderColor3", "SubText")
+    Corner(SearchBox, 6)
+    Create("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = SearchBox })
+    local SearchStroke = Stroke(SearchBox)
+    SearchStroke.Transparency = 0.4
+
     local TabList = Create("ScrollingFrame", {
-        Name = "TabList", Size = UDim2.new(1, 0, 1, -122), Position = UDim2.new(0, 0, 0, 58),
+        Name = "TabList", Size = UDim2.new(1, 0, 1, -156), Position = UDim2.new(0, 0, 0, 92),
         BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
         AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), Parent = Sidebar
     })
@@ -421,11 +475,11 @@ function Library:CreateWindow(titleText, toggleKey, config)
         IsOpen = open
         if open then
             Holder.Visible = true
-            HolderScale.Scale = 0.9
-            Tween(HolderScale, { Scale = 1 }, 0.35, Enum.EasingStyle.Back)
+            HolderScale.Scale = UserScale * 0.9
+            Tween(HolderScale, { Scale = UserScale }, 0.35, Enum.EasingStyle.Back)
             if Blur then Tween(Blur, { Size = BlurSize }, 0.35) end
         else
-            Tween(HolderScale, { Scale = 0.92 }, 0.2)
+            Tween(HolderScale, { Scale = UserScale * 0.92 }, 0.2)
             if Blur then Tween(Blur, { Size = 0 }, 0.2) end
             task.delay(0.2, function()
                 if not IsOpen and not Destroyed then Holder.Visible = false end
@@ -440,15 +494,88 @@ function Library:CreateWindow(titleText, toggleKey, config)
     end)
 
     -- // Window API
-    function Window:SetTheme(themeName)
-        if not Themes[themeName] then return end
-        CurrentTheme = Themes[themeName]
+    local function ApplyTheme(instant)
         for _, obj in ipairs(Themed) do
             if obj.Inst and obj.Inst.Parent then
-                Tween(obj.Inst, { [obj.Prop] = CurrentTheme[obj.Key] }, 0.3)
+                if instant then
+                    obj.Inst[obj.Prop] = CurrentTheme[obj.Key]
+                else
+                    Tween(obj.Inst, { [obj.Prop] = CurrentTheme[obj.Key] }, 0.3)
+                end
             end
         end
         for _, fn in ipairs(ThemeCallbacks) do task.spawn(fn) end
+    end
+
+    function Window:SetTheme(themeName)
+        if not Themes[themeName] then return end
+        local copy = {}
+        for k, v in pairs(Themes[themeName]) do copy[k] = v end
+        CurrentTheme = copy
+        CurrentThemeName = themeName
+        ApplyTheme(false)
+    end
+
+    function Window:GetTheme()
+        return CurrentThemeName
+    end
+
+    function Window:SetAccent(color)
+        local copy = {}
+        for k, v in pairs(CurrentTheme) do copy[k] = v end
+        copy.Accent = color
+        CurrentTheme = copy
+        ApplyTheme(true)
+    end
+
+    function Window:SetScale(scale)
+        UserScale = math.clamp(tonumber(scale) or 1, 0.5, 1.5)
+        if IsOpen then Tween(HolderScale, { Scale = UserScale }, 0.2) end
+    end
+
+    function Window:SetToggleKey(key)
+        if key then toggleKey = key end
+    end
+
+    -- Watermark (title | version | FPS | ping), always visible HUD
+    local Watermark = Create("Frame", {
+        Name = "Watermark", Size = UDim2.new(0, 0, 0, 28), AutomaticSize = Enum.AutomaticSize.X,
+        Position = UDim2.new(0, 14, 0, 14), BackgroundTransparency = 0.15, BorderSizePixel = 0,
+        Visible = config.Watermark ~= false, Parent = ScreenGui
+    })
+    Theme(Watermark, "BackgroundColor3", "Main")
+    Corner(Watermark, 8)
+    Stroke(Watermark)
+    Create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = Watermark })
+    local WatermarkText = Create("TextLabel", {
+        Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1,
+        RichText = true, Text = "", TextSize = 13, Font = Enum.Font.GothamMedium, Parent = Watermark
+    })
+    Theme(WatermarkText, "TextColor3", "SubText")
+
+    local wmTitle = (tostring(titleText or "UI"):gsub("[<>&]", ""))
+    local wmFrames, wmTime = 0, 0
+    Track(RunService.RenderStepped:Connect(function(dt)
+        wmFrames = wmFrames + 1
+        wmTime = wmTime + dt
+        if wmTime >= 0.5 then
+            local fps = math.floor(wmFrames / wmTime + 0.5)
+            local ping = 0
+            pcall(function()
+                ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+            end)
+            local c = CurrentTheme.Accent
+            WatermarkText.Text = string.format(
+                '<font color="rgb(%d,%d,%d)"><b>%s</b></font>  |  %s  |  %d FPS  |  %d ms',
+                math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5),
+                wmTitle, VersionLabel.Text, fps, ping
+            )
+            wmFrames, wmTime = 0, 0
+        end
+    end))
+
+    function Window:SetWatermark(visible)
+        Watermark.Visible = visible == true
     end
 
     function Window:SetTransparency(amount)
@@ -488,6 +615,31 @@ function Library:CreateWindow(titleText, toggleKey, config)
     -- // Tabs
     local Tabs = {}
     local ActiveTab = nil
+
+    local function RowText(child)
+        local lbl = child:FindFirstChildWhichIsA("TextLabel")
+        if lbl then return lbl.Text end
+        local box = child:FindFirstChildWhichIsA("TextBox")
+        if box then return box.PlaceholderText end
+        return nil
+    end
+
+    local function ApplySearch()
+        local q = string.lower(SearchBox.Text)
+        for _, t in ipairs(Tabs) do
+            for _, child in ipairs(t.Page:GetChildren()) do
+                if child:IsA("GuiObject") then
+                    if q == "" then
+                        child.Visible = true
+                    else
+                        local s = RowText(child)
+                        child.Visible = s ~= nil and string.find(string.lower(s), q, 1, true) ~= nil
+                    end
+                end
+            end
+        end
+    end
+    SearchBox:GetPropertyChangedSignal("Text"):Connect(ApplySearch)
 
     local function RefreshTabs()
         for _, t in ipairs(Tabs) do
@@ -589,7 +741,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             end)
         end
 
-        function Tab:AddToggle(text, default, callback)
+        function Tab:AddToggle(text, default, callback, flag)
             local Row, RowStroke = MakeRow(Page, 38)
             local Hit = MakeHit(Row)
             MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
@@ -623,7 +775,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 if callback then callback(isOn) end
             end)
 
-            return {
+            local Control = {
                 Set = function(value, fire)
                     isOn = value == true
                     Render(true)
@@ -631,10 +783,12 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 end,
                 Get = function() return isOn end
             }
+            if flag then Library.Flags[flag] = Control end
+            return Control
         end
 
         -- Readable slider: label + value on top, track below
-        function Tab:AddSlider(text, min, max, default, callback)
+        function Tab:AddSlider(text, min, max, default, callback, flag)
             min = min or 0; max = max or 100; default = default or min
             if max < min then min, max = max, min end
             if max == min then max = min + 1 end
@@ -687,20 +841,43 @@ function Library:CreateWindow(titleText, toggleKey, config)
             end
             MakeDraggable(Row, Track, function(rel) SetRel(rel, true) end)
 
-            return {
-                Set = function(value)
-                    value = math.clamp(value, min, max)
+            local Control = {
+                Set = function(value, fire)
+                    value = math.clamp(tonumber(value) or min, min, max)
                     current = value
                     local rel = (value - min) / (max - min)
                     Fill.Size = UDim2.new(rel, 0, 1, 0)
                     Knob.Position = UDim2.new(rel, 0, 0.5, 0)
                     ValueLabel.Text = tostring(value)
+                    if fire and callback then callback(value) end
                 end,
                 Get = function() return current end
             }
+            if flag then Library.Flags[flag] = Control end
+            return Control
         end
 
-        function Tab:AddTextBox(text, default, callback)
+        -- Info card with a title and auto-sizing wrapped text (changelogs, notes, warnings)
+        function Tab:AddParagraph(title, content)
+            local Row = MakeRow(Page, 0)
+            Row.Size = UDim2.new(1, 0, 0, 0)
+            Row.AutomaticSize = Enum.AutomaticSize.Y
+            Create("UIPadding", {
+                PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+                PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = Row
+            })
+            Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Row })
+            MakeLabel(Row, title, 14, Enum.Font.GothamBold, "Text", {
+                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, LayoutOrder = 1
+            })
+            local Body = MakeLabel(Row, content, 13, Enum.Font.Gotham, "SubText", {
+                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+                TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2
+            })
+            return { Set = function(newContent) Body.Text = tostring(newContent) end }
+        end
+
+        function Tab:AddTextBox(text, default, callback, flag)
             local Row, RowStroke = MakeRow(Page, 36)
             local Box = Create("TextBox", {
                 Size = UDim2.new(1, -24, 1, 0), Position = UDim2.new(0, 12, 0, 0), BackgroundTransparency = 1,
@@ -716,6 +893,16 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 Tween(RowStroke, { Color = CurrentTheme.Stroke, Thickness = 1, Transparency = 0.2 }, 0.2)
                 if callback then callback(Box.Text) end
             end)
+
+            local Control = {
+                Get = function() return Box.Text end,
+                Set = function(value, fire)
+                    Box.Text = tostring(value)
+                    if fire and callback then callback(Box.Text) end
+                end
+            }
+            if flag then Library.Flags[flag] = Control end
+            return Control
         end
 
         function Tab:AddConsole(maxEntries)
@@ -822,7 +1009,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             return List, ValueLabel, SetOpenState
         end
 
-        function Tab:AddDropdown(text, options, default, callback)
+        function Tab:AddDropdown(text, options, default, callback, flag)
             local List, ValueLabel, SetOpenState = BuildDropdown(text, #options)
             ValueLabel.Text = tostring(default or "Select...")
             local buttons = {}
@@ -855,7 +1042,18 @@ function Library:CreateWindow(titleText, toggleKey, config)
             end
             for opt, b in pairs(buttons) do b.TextColor3 = (opt == selected) and CurrentTheme.Accent or CurrentTheme.Text end
 
-            return { Get = function() return selected end }
+            local Control = {
+                Get = function() return selected end,
+                Set = function(option, fire)
+                    if not buttons[option] then return end
+                    selected = option
+                    ValueLabel.Text = option
+                    Refresh()
+                    if fire and callback then callback(option) end
+                end
+            }
+            if flag then Library.Flags[flag] = Control end
+            return Control
         end
 
         function Tab:AddMultiDropdown(text, options, default, callback)
@@ -907,7 +1105,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             end
         end
 
-        function Tab:AddKeybind(text, defaultKey, callback)
+        function Tab:AddKeybind(text, defaultKey, callback, onChanged)
             defaultKey = defaultKey or Enum.KeyCode.RightShift
             local Row, RowStroke = MakeRow(Page, 38)
             local Hit = MakeHit(Row)
@@ -929,6 +1127,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             Hit.MouseButton1Click:Connect(function()
                 if isBinding then return end
                 isBinding = true
+                Library.Binding = true
                 Pill.Text = "Press key..."
             end)
 
@@ -945,12 +1144,22 @@ function Library:CreateWindow(titleText, toggleKey, config)
                     end
                     isBinding = false
                     Pill.Text = FormatKey(currentKey)
+                    task.defer(function() Library.Binding = false end)
+                    if onChanged then onChanged(currentKey) end
                     return
                 end
                 if not gameProcessed and ((input.KeyCode == currentKey) or (input.UserInputType == currentKey)) then
                     if callback then callback() end
                 end
             end))
+
+            return {
+                Get = function() return currentKey end,
+                Set = function(key)
+                    currentKey = key
+                    Pill.Text = FormatKey(key)
+                end
+            }
         end
 
         function Tab:AddColorPicker(text, defaultColor, callback)
@@ -1040,10 +1249,201 @@ function Library:CreateWindow(titleText, toggleKey, config)
         return Tab
     end
 
+    -- // Persistence (needs executor file functions, silently skipped otherwise)
+    local SETTINGS_FILE = "ModernUI_Settings.json"
+    local CONFIG_FOLDER = "ModernUI_Configs"
+
+    local function CanFile()
+        return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+    end
+
+    local function CleanName(name)
+        local clean = (tostring(name or ""):gsub("[^%w_%-]", ""))
+        if clean == "" then clean = "default" end
+        return clean
+    end
+
+    function Window:SaveConfig(name)
+        if not CanFile() then return false, "Executor has no file functions" end
+        local data = {}
+        for flag, control in pairs(Library.Flags) do
+            local ok, value = pcall(control.Get)
+            if ok then data[flag] = value end
+        end
+        return pcall(function()
+            if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(CONFIG_FOLDER) then
+                makefolder(CONFIG_FOLDER)
+            end
+            writefile(CONFIG_FOLDER .. "/" .. CleanName(name) .. ".json", HttpService:JSONEncode(data))
+        end)
+    end
+
+    function Window:LoadConfig(name)
+        if not CanFile() then return false, "Executor has no file functions" end
+        local clean = CleanName(name)
+        local path = CONFIG_FOLDER .. "/" .. clean .. ".json"
+        local ok, data = pcall(function()
+            if not isfile(path) then error("Config '" .. clean .. "' not found", 0) end
+            return HttpService:JSONDecode(readfile(path))
+        end)
+        if not ok then return false, data end
+        for flag, value in pairs(data) do
+            local control = Library.Flags[flag]
+            if control then pcall(control.Set, value, true) end
+        end
+        return true
+    end
+
+    local Settings = {}
+    local saveToken = 0
+    local function SaveSettings()
+        if not CanFile() then return end
+        saveToken = saveToken + 1
+        local token = saveToken
+        task.delay(0.6, function()
+            if token ~= saveToken then return end
+            pcall(function() writefile(SETTINGS_FILE, HttpService:JSONEncode(Settings)) end)
+        end)
+    end
+
+    local function LoadSettings()
+        if not CanFile() then return {} end
+        local ok, data = pcall(function()
+            if isfile(SETTINGS_FILE) then return HttpService:JSONDecode(readfile(SETTINGS_FILE)) end
+        end)
+        if ok and type(data) == "table" then return data end
+        return {}
+    end
+
+    -- Call this once, after your own tabs, to get a ready-made Settings tab.
+    function Window:CreateSettingsTab(tabName)
+        local defaultBlur = (config.Blur == false) and 0 or (config.BlurSize or 14)
+        for k, v in pairs(LoadSettings()) do Settings[k] = v end
+
+        if not Themes[Settings.Theme or ""] then Settings.Theme = CurrentThemeName end
+        Settings.Transparency = tonumber(Settings.Transparency) or 8
+        Settings.Blur = tonumber(Settings.Blur) or defaultBlur
+        Settings.Scale = tonumber(Settings.Scale) or 100
+        if Settings.Watermark == nil then Settings.Watermark = config.Watermark ~= false end
+        if Settings.Notifications == nil then Settings.Notifications = true end
+
+        -- apply saved look
+        Window:SetTheme(Settings.Theme)
+        if type(Settings.Accent) == "table" and #Settings.Accent == 3 then
+            Window:SetAccent(Color3.fromRGB(Settings.Accent[1], Settings.Accent[2], Settings.Accent[3]))
+        end
+        Window:SetTransparency(Settings.Transparency)
+        Window:SetBlur(Settings.Blur)
+        Window:SetScale(Settings.Scale / 100)
+        Window:SetWatermark(Settings.Watermark)
+        Library.NotificationsEnabled = Settings.Notifications
+        local tk = Settings.ToggleKey
+        if type(tk) == "table" and tk.Type and tk.Name then
+            local ok, item = pcall(function() return Enum[tk.Type][tk.Name] end)
+            if ok and item then toggleKey = item end
+        end
+
+        local Tab = Window:CreateTab(tabName or "Settings")
+
+        Tab:AddSection("Theme")
+        local ThemeDD = Tab:AddDropdown("Theme", ThemeOrder, CurrentThemeName, function(name)
+            Window:SetTheme(name)
+            Settings.Theme = name
+            Settings.Accent = nil
+            SaveSettings()
+        end)
+        Tab:AddColorPicker("Accent Color", CurrentTheme.Accent, function(color)
+            Window:SetAccent(color)
+            Settings.Accent = {
+                math.floor(color.R * 255 + 0.5), math.floor(color.G * 255 + 0.5), math.floor(color.B * 255 + 0.5)
+            }
+            SaveSettings()
+        end)
+
+        Tab:AddSection("Window")
+        local TransSlider = Tab:AddSlider("Transparency", 0, 60, Settings.Transparency, function(v)
+            Window:SetTransparency(v)
+            Settings.Transparency = v
+            SaveSettings()
+        end)
+        local BlurSlider = Tab:AddSlider("Background Blur", 0, 40, Settings.Blur, function(v)
+            Window:SetBlur(v)
+            Settings.Blur = v
+            SaveSettings()
+        end)
+        local ScaleSlider = Tab:AddSlider("UI Scale (%)", 70, 130, Settings.Scale, function(v)
+            Window:SetScale(v / 100)
+            Settings.Scale = v
+            SaveSettings()
+        end)
+        Tab:AddToggle("Watermark", Settings.Watermark, function(v)
+            Window:SetWatermark(v)
+            Settings.Watermark = v
+            SaveSettings()
+        end)
+        Tab:AddToggle("Notifications", Settings.Notifications, function(v)
+            Library.NotificationsEnabled = v
+            Settings.Notifications = v
+            SaveSettings()
+        end)
+
+        Tab:AddSection("Controls")
+        Tab:AddKeybind("Toggle Menu", toggleKey, nil, function(key)
+            Window:SetToggleKey(key)
+            Settings.ToggleKey = { Type = tostring(key.EnumType), Name = key.Name }
+            SaveSettings()
+        end)
+
+        Tab:AddSection("Configs")
+        local cfgName = "default"
+        Tab:AddTextBox("Config name", "default", function(text) cfgName = text end)
+        Tab:AddButton("Save Config", function()
+            local ok, err = Window:SaveConfig(cfgName)
+            Library:Notify(ok and "Config saved" or "Save failed", ok and CleanName(cfgName) or tostring(err), 3, ok and "success" or "error")
+        end)
+        Tab:AddButton("Load Config", function()
+            local ok, err = Window:LoadConfig(cfgName)
+            Library:Notify(ok and "Config loaded" or "Load failed", ok and CleanName(cfgName) or tostring(err), 3, ok and "success" or "error")
+        end)
+
+        Tab:AddSection("Misc")
+        Tab:AddButton("Reset Appearance", function()
+            Window:SetTheme("Modern Dark")
+            Window:SetTransparency(8)
+            Window:SetBlur(defaultBlur)
+            Window:SetScale(1)
+            ThemeDD.Set("Modern Dark")
+            TransSlider.Set(8)
+            BlurSlider.Set(defaultBlur)
+            ScaleSlider.Set(100)
+            Settings.Theme, Settings.Accent = "Modern Dark", nil
+            Settings.Transparency, Settings.Blur, Settings.Scale = 8, defaultBlur, 100
+            SaveSettings()
+            Library:Notify("Appearance reset", "Default look restored", 3, "success")
+        end)
+        Tab:AddButton("Unload UI", function() Window:Destroy() end)
+
+        return Tab
+    end
+
+    -- Floating open/close button for touch devices
+    if config.MobileButton ~= false and UserInputService.TouchEnabled then
+        local Mobile = Create("TextButton", {
+            Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0, 14, 0.5, -23), BackgroundTransparency = 0.1,
+            Text = string.upper(string.sub(tostring(titleText or "U"), 1, 1)), TextSize = 20, Font = Enum.Font.GothamBold,
+            TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Parent = ScreenGui
+        })
+        Theme(Mobile, "BackgroundColor3", "Accent")
+        Corner(Mobile, 23)
+        Mobile.MouseButton1Click:Connect(function()
+            if Ready then SetOpen(not IsOpen) end
+        end)
+    end
+
     -- Toggle key + close
     toggleKey = toggleKey or Enum.KeyCode.RightShift
     Track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if Destroyed or gameProcessed or not Ready then return end
+        if Destroyed or gameProcessed or not Ready or Library.Binding then return end
         if input.KeyCode == toggleKey or input.UserInputType == toggleKey then
             SetOpen(not IsOpen)
         end
