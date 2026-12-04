@@ -736,15 +736,15 @@ function Library:CreateWindow(titleText, toggleKey)
         if not gameProcessed then
             if (input.KeyCode == toggleKey) or (input.UserInputType == toggleKey) then
                 MainFrame.Visible = not MainFrame.Visible
-                SetMouseState(MainFrame.Visible)
             end
         end
     end)
     
     CloseBtn.MouseButton1Click:Connect(function()
         ScreenGui:Destroy() 
-        SetMouseState(false)
     end)
 
     return Window
 end
+
+return Library
