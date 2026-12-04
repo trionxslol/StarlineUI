@@ -421,16 +421,23 @@ function Library:CreateWindow(titleText, toggleKey)
             CreateCorner(Fill, 6)
             RegisterThemeElement(Fill, "Frame", "Accent")
 
+
             local TextLabel = Create("TextLabel", {
-                Size = UDim2.new(1, -10, 1, 0), Position = UDim2.new(0, 10, 0, 0), BackgroundTransparency = 1, 
+                Size = UDim2.new(1, -10, 1, 0),
+                Position = UDim2.new(0, 10, 0, 0),
+                BackgroundTransparency = 1,
                 Text = text .. ": " .. tostring(default),
-                TextColor3 = CurrentTheme.Text,
+                TextColor3 = Color3.fromRGB(255, 255, 255),
                 TextSize = 15,
                 TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-                TextStrokeTransparency = 0.65,
+                TextStrokeTransparency = 0.35,
                 Font = Enum.Font.GothamBold,
-
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Center,
+                ZIndex = 2,
+                Parent = SliderContainer
             })
+
 
             local dragging = false
             local function updateSlider(input)
