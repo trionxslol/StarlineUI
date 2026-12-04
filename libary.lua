@@ -182,6 +182,8 @@ end
 -- // Main Window Creation
 function Library:CreateWindow(titleText, toggleKey)
     local Window = {}
+    local WindowConnections = {}
+    local IsDestroyed = false
     PlayLocalLoadingAnimation()
 
     local MainFrame = Create("Frame", {
@@ -271,7 +273,7 @@ function Library:CreateWindow(titleText, toggleKey)
     end
     
     function Window:SetTransparency(amount)
-        local trans = amount / 100
+        local trans = math.clamp(tonumber(amount) or 0, 0, 100) / 100
         TweenService:Create(MainFrame, TweenInfo.new(0.2), {BackgroundTransparency = trans}):Play()
         TweenService:Create(Sidebar, TweenInfo.new(0.2), {BackgroundTransparency = trans}):Play()
         for _, obj in pairs(ThemeElements.Frames) do if obj.Inst and obj.Inst.Parent then TweenService:Create(obj.Inst, TweenInfo.new(0.2), {BackgroundTransparency = trans}):Play() end end
@@ -406,6 +408,9 @@ function Library:CreateWindow(titleText, toggleKey)
 
         function Tab:AddSlider(text, min, max, default, callback)
             min = min or 0; max = max or 100; default = default or min
+            if max < min then min, max = max, min end
+            if max == min then max = min + 1 end
+            default = math.clamp(default, min, max)
             local SliderContainer = Create("Frame", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = CurrentTheme.Element, Parent = TabPage })
             CreateCorner(SliderContainer, 6)
             local Stroke = CreateStroke(SliderContainer, CurrentTheme.Stroke)
@@ -595,6 +600,7 @@ function Library:CreateWindow(titleText, toggleKey)
         end
 
         function Tab:AddKeybind(text, defaultKey, callback)
+            defaultKey = defaultKey or Enum.KeyCode.RightShift
             local KeybindBtn = Create("TextButton", {
                 Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = CurrentTheme.Element,
                 Text = "  " .. text .. "  [" .. FormatKey(defaultKey) .. "]",
@@ -610,34 +616,35 @@ function Library:CreateWindow(titleText, toggleKey)
 
             local isBinding = false
             local currentKey = defaultKey
-            local bindConnection = nil
-
             KeybindBtn.MouseButton1Click:Connect(function()
                 if isBinding then return end
                 isBinding = true
                 KeybindBtn.Text = "  " .. text .. "  [Press Key/Mouse...]"
                 KeybindBtn.TextColor3 = CurrentTheme.Accent
-                
-                if bindConnection then bindConnection:Disconnect() end
-                bindConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-                    if input.UserInputType == Enum.UserInputType.Keyboard or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.MouseButton3 then
-                        currentKey = input.KeyCode ~= Enum.KeyCode.Unknown and input.KeyCode or input.UserInputType
-                        KeybindBtn.Text = "  " .. text .. "  [" .. FormatKey(currentKey) .. "]"
-                        KeybindBtn.TextColor3 = CurrentTheme.Text
-                        isBinding = false
-                        bindConnection:Disconnect()
-                    end
-                end)
             end)
 
-            if KeybindConnections[currentKey] then KeybindConnections[currentKey]:Disconnect() end
-            KeybindConnections[currentKey] = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-                if not isBinding and not gameProcessed then
-                    if (input.KeyCode == currentKey) or (input.UserInputType == currentKey) then
-                        if callback then callback() end
+            local connection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+                if isBinding then
+                    if input.KeyCode ~= Enum.KeyCode.Unknown then
+                        currentKey = input.KeyCode
+                    elseif input.UserInputType == Enum.UserInputType.MouseButton1
+                        or input.UserInputType == Enum.UserInputType.MouseButton2
+                        or input.UserInputType == Enum.UserInputType.MouseButton3 then
+                        currentKey = input.UserInputType
+                    else
+                        return
                     end
+                    isBinding = false
+                    KeybindBtn.Text = "  " .. text .. "  [" .. FormatKey(currentKey) .. "]"
+                    KeybindBtn.TextColor3 = CurrentTheme.Text
+                    return
+                end
+
+                if not gameProcessed and ((input.KeyCode == currentKey) or (input.UserInputType == currentKey)) then
+                    if callback then callback() end
                 end
             end)
+            table.insert(WindowConnections, connection)
         end
 
         -- NEW: Color Picker
@@ -707,6 +714,7 @@ function Library:CreateWindow(titleText, toggleKey)
         
         -- NEW: Progress Bar
         function Tab:AddProgressBar(text, defaultPercent)
+            defaultPercent = math.clamp(tonumber(defaultPercent) or 0, 0, 100)
             local BarContainer = Create("Frame", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = CurrentTheme.Element, Parent = TabPage })
             CreateCorner(BarContainer, 6)
             local Stroke = CreateStroke(BarContainer, CurrentTheme.Stroke)
@@ -731,20 +739,36 @@ function Library:CreateWindow(titleText, toggleKey)
         return Tab
     end
 
+    function Window:Destroy()
+        if IsDestroyed then return end
+        IsDestroyed = true
+        for _, connection in ipairs(WindowConnections) do
+            if connection and connection.Connected then connection:Disconnect() end
+        end
+        table.clear(WindowConnections)
+        if ScreenGui and ScreenGui.Parent then
+            ScreenGui:Destroy()
+        end
+    end
+
+    function Window:SetVisible(visible)
+        if IsDestroyed then return end
+        MainFrame.Visible = visible == true
+    end
+
     toggleKey = toggleKey or Enum.KeyCode.RightShift
-    UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if not gameProcessed then
+    local toggleConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not IsDestroyed and not gameProcessed then
             if (input.KeyCode == toggleKey) or (input.UserInputType == toggleKey) then
                 MainFrame.Visible = not MainFrame.Visible
             end
         end
     end)
-    
+    table.insert(WindowConnections, toggleConnection)
+
     CloseBtn.MouseButton1Click:Connect(function()
-        ScreenGui:Destroy() 
+        Window:Destroy()
     end)
 
     return Window
 end
-
-return Library
