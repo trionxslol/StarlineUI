@@ -94,3 +94,5 @@ local function PlayLocalLoadingAnimation()
     })
 
     local Ring = Create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Parent = LoadContainer })
+end
+return Library
