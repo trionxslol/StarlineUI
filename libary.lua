@@ -423,8 +423,13 @@ function Library:CreateWindow(titleText, toggleKey)
 
             local TextLabel = Create("TextLabel", {
                 Size = UDim2.new(1, -10, 1, 0), Position = UDim2.new(0, 10, 0, 0), BackgroundTransparency = 1, 
-                Text = text .. ": " .. tostring(default), TextColor3 = CurrentTheme.Main, TextSize = 13, 
-                Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, Parent = SliderContainer
+                Text = text .. ": " .. tostring(default),
+                TextColor3 = CurrentTheme.Text,
+                TextSize = 15,
+                TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+                TextStrokeTransparency = 0.65,
+                Font = Enum.Font.GothamBold,
+
             })
 
             local dragging = false
@@ -471,6 +476,121 @@ function Library:CreateWindow(titleText, toggleKey)
                 if callback then callback(TextBox.Text) end 
             end)
         end
+
+        
+        function Tab:AddConsole(maxEntries)
+            maxEntries = math.clamp(tonumber(maxEntries) or 50, 1, 200)
+        
+            local ConsoleFrame = Create("Frame", {
+                Name = "ConsoleFrame",
+                Size = UDim2.new(1, 0, 0, 250),
+                BackgroundColor3 = CurrentTheme.Element,
+                BorderSizePixel = 0,
+                Parent = TabPage
+            })
+            CreateCorner(ConsoleFrame, 6)
+        
+            local ConsoleStroke = CreateStroke(ConsoleFrame, CurrentTheme.Stroke)
+            RegisterThemeElement(ConsoleFrame, "Frame", "Element")
+            RegisterThemeElement(ConsoleStroke, "Stroke", "Stroke")
+        
+            local Header = Create("TextLabel", {
+                Size = UDim2.new(1, -20, 0, 30),
+                Position = UDim2.new(0, 10, 0, 0),
+                BackgroundTransparency = 1,
+                Text = "LIVE CONSOLE",
+                TextColor3 = CurrentTheme.Accent,
+                TextSize = 14,
+                Font = Enum.Font.GothamBold,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = ConsoleFrame
+            })
+        
+            local LogList = Create("ScrollingFrame", {
+                Name = "LogList",
+                Size = UDim2.new(1, -16, 1, -42),
+                Position = UDim2.new(0, 8, 0, 34),
+                BackgroundColor3 = CurrentTheme.Main,
+                BorderSizePixel = 0,
+                ScrollBarThickness = 3,
+                ScrollBarImageColor3 = CurrentTheme.Accent,
+                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                CanvasSize = UDim2.new(0, 0, 0, 0),
+                Parent = ConsoleFrame
+            })
+            CreateCorner(LogList, 5)
+        
+            local LogLayout = Create("UIListLayout", {
+                Padding = UDim.new(0, 3),
+                SortOrder = Enum.SortOrder.LayoutOrder,
+                Parent = LogList
+            })
+        
+            Create("UIPadding", {
+                PaddingTop = UDim.new(0, 5),
+                PaddingBottom = UDim.new(0, 5),
+                PaddingLeft = UDim.new(0, 5),
+                PaddingRight = UDim.new(0, 5),
+                Parent = LogList
+            })
+        
+            local Entries = {}
+            local EntryCount = 0
+        
+            local Console = {}
+        
+            function Console:Add(message, level)
+                level = string.upper(tostring(level or "INFO"))
+                message = tostring(message)
+        
+                local colors = {
+                    INFO = Color3.fromRGB(100, 180, 255),
+                    SUCCESS = Color3.fromRGB(100, 230, 140),
+                    WARNING = Color3.fromRGB(255, 190, 80),
+                    ERROR = Color3.fromRGB(255, 90, 90)
+                }
+        
+                EntryCount = EntryCount + 1
+        
+                local LogLabel = Create("TextLabel", {
+                    Size = UDim2.new(1, -5, 0, 22),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundTransparency = 1,
+                    Text = "[" .. os.date("%H:%M:%S") .. "] [" .. level .. "] " .. message,
+                    TextColor3 = colors[level] or CurrentTheme.Text,
+                    TextSize = 13,
+                    Font = Enum.Font.Code,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top,
+                    TextWrapped = true,
+                    LayoutOrder = -EntryCount,
+                    Parent = LogList
+                })
+        
+                table.insert(Entries, LogLabel)
+        
+                while #Entries > maxEntries do
+                    local Oldest = table.remove(Entries, 1)
+                    if Oldest and Oldest.Parent then
+                        Oldest:Destroy()
+                    end
+                end
+            end
+        
+            function Console:Clear()
+                for _, entry in ipairs(Entries) do
+                    if entry and entry.Parent then
+                        entry:Destroy()
+                    end
+                end
+        
+                table.clear(Entries)
+                EntryCount = 0
+            end
+        
+            return Console
+        end
+
 
         function Tab:AddDropdown(text, options, default, callback)
             local DropdownContainer = Create("Frame", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = CurrentTheme.Element, ClipsDescendants = true, Parent = TabPage })
