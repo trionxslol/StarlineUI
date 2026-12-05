@@ -1,4 +1,4 @@
--- // ModernUI V15 - Settings tab, themes, saved configs, search, watermark, toast types
+-- // ModernUI V16 - Fixes: always on top (DisplayOrder + gethui/CoreGui), rounded bars, reliable toggle key
 local Library = {}
 Library.Version = "1.0.0"
 Library.Flags = {}                  -- saved controls (toggle, slider, dropdown, textbox)
@@ -14,21 +14,48 @@ local Lighting = game:GetService("Lighting")
 local MarketplaceService = game:GetService("MarketplaceService")
 local HttpService = game:GetService("HttpService")
 local Stats = game:GetService("Stats")
+local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 
--- // Cleanup old instances
+-- // GUI parent: hidden UI container / CoreGui sits above every PlayerGui, fallback is PlayerGui
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-local old = PlayerGui:FindFirstChild("ModernUI_V14")
-if old then old:Destroy() end
+local GUI_NAME = "ModernUI"
+
+local function GetGuiParent()
+    if type(gethui) == "function" then
+        local ok, ui = pcall(gethui)
+        if ok and typeof(ui) == "Instance" then return ui end
+    end
+    local ok = pcall(function() return CoreGui.Name end)
+    if ok then return CoreGui end
+    return PlayerGui
+end
+
+local GuiParent = GetGuiParent()
+
+-- cleanup old instances (all possible parents, old names too)
+for _, parent in ipairs({ GuiParent, PlayerGui, CoreGui }) do
+    pcall(function()
+        for _, name in ipairs({ GUI_NAME, "ModernUI_V14" }) do
+            local old = parent:FindFirstChild(name)
+            if old then old:Destroy() end
+        end
+    end)
+end
 local oldBlur = Lighting:FindFirstChild("ModernUIBlur")
 if oldBlur then oldBlur:Destroy() end
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ModernUI_V14"
+ScreenGui.Name = GUI_NAME
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = PlayerGui
+ScreenGui.DisplayOrder = 2147483647   -- highest possible, always drawn above other GUIs
+pcall(function() ScreenGui.OnTopOfCoreBlur = true end)
+pcall(function()
+    if syn and syn.protect_gui then syn.protect_gui(ScreenGui) end
+end)
+ScreenGui.Parent = GuiParent
 
 -- // Themes
 local Themes = {
@@ -137,6 +164,24 @@ end
 
 local function IsMove(input)
     return input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Decides if a hotkey press should fire.
+-- Keyboard keys ignore "gameProcessed" (games/Roblox itself, e.g. Shift Lock on RShift, mark them as processed),
+-- but never fire while the player is typing in a TextBox. Mouse buttons still respect gameProcessed.
+local function ShouldFire(input, gameProcessed)
+    if UserInputService:GetFocusedTextBox() then return false end
+    if input.UserInputType == Enum.UserInputType.Keyboard then return true end
+    return not gameProcessed
+end
+
+-- Resolves a saved enum like { Type = "KeyCode", Name = "RightShift" }
+local function ResolveSavedKey(tk)
+    if type(tk) ~= "table" or not tk.Type or not tk.Name then return nil end
+    local typeName = tostring(tk.Type):gsub("^Enum%.", "")
+    local ok, item = pcall(function() return Enum[typeName][tk.Name] end)
+    if ok and item then return item end
+    return nil
 end
 
 -- // Glass row used by every element
@@ -256,20 +301,26 @@ function Library:Notify(title, content, duration, kind)
     Corner(Notif, 10)
     Stroke(Notif)
 
-    local Bar = Create("Frame", { Size = UDim2.new(0, 3, 1, 0), BorderSizePixel = 0, Parent = Notif })
+    -- rounded, inset accent bar (never pokes out of the rounded corners)
+    local Bar = Create("Frame", {
+        Size = UDim2.new(0, 3, 1, -20), Position = UDim2.new(0, 6, 0, 10), BorderSizePixel = 0, Parent = Notif
+    })
+    Corner(Bar, 2)
     if kindColor then Bar.BackgroundColor3 = kindColor else Theme(Bar, "BackgroundColor3", "Accent") end
 
     MakeLabel(Notif, title, 15, Enum.Font.GothamBold, "Text", {
-        Size = UDim2.new(1, -24, 0, 20), Position = UDim2.new(0, 14, 0, 8)
+        Size = UDim2.new(1, -30, 0, 20), Position = UDim2.new(0, 18, 0, 8)
     })
     MakeLabel(Notif, content, 13, Enum.Font.Gotham, "SubText", {
-        Size = UDim2.new(1, -24, 0, 28), Position = UDim2.new(0, 14, 0, 28),
+        Size = UDim2.new(1, -30, 0, 28), Position = UDim2.new(0, 18, 0, 28),
         TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top
     })
 
+    -- rounded, inset timer bar
     local Timer = Create("Frame", {
-        Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2), BorderSizePixel = 0, Parent = Notif
+        Size = UDim2.new(1, -24, 0, 2), Position = UDim2.new(0, 12, 1, -6), BorderSizePixel = 0, Parent = Notif
     })
+    Corner(Timer, 1)
     if kindColor then Timer.BackgroundColor3 = kindColor else Theme(Timer, "BackgroundColor3", "Accent") end
     Tween(Timer, { Size = UDim2.new(0, 0, 0, 2) }, duration, Enum.EasingStyle.Linear)
 
@@ -328,8 +379,11 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Rotation = 125, Parent = MainFrame
     })
 
-    -- Animated accent glow bar along the top edge
-    local Glow = Create("Frame", { Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, ZIndex = 5, Parent = MainFrame })
+    -- Animated accent glow bar along the top edge (inset + rounded, so it never touches the corners)
+    local Glow = Create("Frame", {
+        Size = UDim2.new(1, -40, 0, 2), Position = UDim2.new(0, 20, 0, 0), BorderSizePixel = 0, ZIndex = 5, Parent = MainFrame
+    })
+    Corner(Glow, 1)
     Theme(Glow, "BackgroundColor3", "Accent")
     local GlowGradient = Create("UIGradient", {
         Transparency = NumberSequence.new({
@@ -344,7 +398,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     -- Sidebar (floating glass panel)
     local Sidebar = Create("Frame", {
         Name = "Sidebar", Size = UDim2.new(0, 150, 1, -16), Position = UDim2.new(0, 8, 0, 8),
-        BackgroundTransparency = 0.2, BorderSizePixel = 0, Parent = MainFrame
+        BackgroundTransparency = 0.2, BorderSizePixel = 0, ClipsDescendants = true, Parent = MainFrame
     })
     Theme(Sidebar, "BackgroundColor3", "Sidebar")
     Corner(Sidebar, 10)
@@ -361,6 +415,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     local BrandDivider = Create("Frame", {
         Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 0, 52), BorderSizePixel = 0, BackgroundTransparency = 0.4, Parent = Sidebar
     })
+    Corner(BrandDivider, 1)
     Theme(BrandDivider, "BackgroundColor3", "Stroke")
 
     -- Profile
@@ -433,6 +488,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Name = "ContentContainer", Size = UDim2.new(1, -176, 1, -72), Position = UDim2.new(0, 166, 0, 64),
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = MainFrame
     })
+    Corner(ContentContainer, 8)
 
     -- Drag
     local dragging, dragStart, startPos = false, nil, nil
@@ -469,10 +525,13 @@ function Library:CreateWindow(titleText, toggleKey, config)
         end))
     end
 
-    -- Open / close
+    -- Open / close (token makes rapid toggling safe)
+    local openToken = 0
     local function SetOpen(open)
         if Destroyed then return end
         IsOpen = open
+        openToken = openToken + 1
+        local token = openToken
         if open then
             Holder.Visible = true
             HolderScale.Scale = UserScale * 0.9
@@ -482,7 +541,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             Tween(HolderScale, { Scale = UserScale * 0.92 }, 0.2)
             if Blur then Tween(Blur, { Size = 0 }, 0.2) end
             task.delay(0.2, function()
-                if not IsOpen and not Destroyed then Holder.Visible = false end
+                if token == openToken and not IsOpen and not Destroyed then Holder.Visible = false end
             end)
         end
     end
@@ -675,7 +734,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Corner(Button, 8)
         Create("UIPadding", { PaddingLeft = UDim.new(0, 14), Parent = Button })
         local Indicator = Create("Frame", {
-            Size = UDim2.fromOffset(3, 16), Position = UDim2.new(0, -10, 0.5, -8),
+            Size = UDim2.fromOffset(3, 16), Position = UDim2.new(0, 3, 0.5, -8),
             BackgroundTransparency = 1, BorderSizePixel = 0, Parent = Button
         })
         Theme(Indicator, "BackgroundColor3", "Accent")
@@ -714,6 +773,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
         function Tab:AddDivider()
             local Div = Create("Frame", { Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, BackgroundTransparency = 0.3, Parent = Page })
+            Corner(Div, 1)
             Theme(Div, "BackgroundColor3", "Stroke")
         end
 
@@ -909,7 +969,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
             maxEntries = math.clamp(tonumber(maxEntries) or 50, 1, 200)
 
             local Frame = Create("Frame", {
-                Name = "ConsoleFrame", Size = UDim2.new(1, 0, 0, 250), BackgroundTransparency = 0.3, BorderSizePixel = 0, Parent = Page
+                Name = "ConsoleFrame", Size = UDim2.new(1, 0, 0, 250), BackgroundTransparency = 0.3, BorderSizePixel = 0,
+                ClipsDescendants = true, Parent = Page
             })
             Theme(Frame, "BackgroundColor3", "Element")
             Corner(Frame, 8)
@@ -923,7 +984,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             local LogList = Create("ScrollingFrame", {
                 Size = UDim2.new(1, -16, 1, -38), Position = UDim2.new(0, 8, 0, 30), BackgroundTransparency = 0.3,
                 BorderSizePixel = 0, ScrollBarThickness = 3, AutomaticCanvasSize = Enum.AutomaticSize.Y,
-                CanvasSize = UDim2.new(0, 0, 0, 0), Parent = Frame
+                CanvasSize = UDim2.new(0, 0, 0, 0), ClipsDescendants = true, Parent = Frame
             })
             Theme(LogList, "BackgroundColor3", "Main")
             Theme(LogList, "ScrollBarImageColor3", "Accent")
@@ -994,7 +1055,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             Theme(List, "ScrollBarImageColor3", "Accent")
             Create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder, Parent = List })
             Create("UIPadding", {
-                PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 4), Parent = List
+                PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), Parent = List
             })
 
             local isOpen = false
@@ -1148,7 +1209,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
                     if onChanged then onChanged(currentKey) end
                     return
                 end
-                if not gameProcessed and ((input.KeyCode == currentKey) or (input.UserInputType == currentKey)) then
+                if Library.Binding then return end
+                if ((input.KeyCode == currentKey) or (input.UserInputType == currentKey)) and ShouldFire(input, gameProcessed) then
                     if callback then callback() end
                 end
             end))
@@ -1189,7 +1251,9 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 Size = UDim2.new(1, -24, 0, 80), Position = UDim2.new(0, 12, 0, 46), BackgroundTransparency = 1, Parent = Row
             })
             local function RGBSlider(name, value, y, color)
-                local Slider = Create("Frame", { Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 0, y), Parent = Expand })
+                local Slider = Create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 0, y), ClipsDescendants = true, Parent = Expand
+                })
                 Theme(Slider, "BackgroundColor3", "Sidebar")
                 Corner(Slider, 6)
                 local Fill = Create("Frame", { Size = UDim2.new(value / 255, 0, 1, 0), BackgroundColor3 = color, BorderSizePixel = 0, Parent = Slider })
@@ -1337,11 +1401,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Window:SetScale(Settings.Scale / 100)
         Window:SetWatermark(Settings.Watermark)
         Library.NotificationsEnabled = Settings.Notifications
-        local tk = Settings.ToggleKey
-        if type(tk) == "table" and tk.Type and tk.Name then
-            local ok, item = pcall(function() return Enum[tk.Type][tk.Name] end)
-            if ok and item then toggleKey = item end
-        end
+        local savedKey = ResolveSavedKey(Settings.ToggleKey)
+        if savedKey then toggleKey = savedKey end
 
         local Tab = Window:CreateTab(tabName or "Settings")
 
@@ -1390,7 +1451,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Tab:AddSection("Controls")
         Tab:AddKeybind("Toggle Menu", toggleKey, nil, function(key)
             Window:SetToggleKey(key)
-            Settings.ToggleKey = { Type = tostring(key.EnumType), Name = key.Name }
+            -- tostring(key.EnumType) is "Enum.KeyCode", the "Enum." prefix must go or loading fails
+            Settings.ToggleKey = { Type = (tostring(key.EnumType):gsub("^Enum%.", "")), Name = key.Name }
             SaveSettings()
         end)
 
@@ -1443,9 +1505,12 @@ function Library:CreateWindow(titleText, toggleKey, config)
     -- Toggle key + close
     toggleKey = toggleKey or Enum.KeyCode.RightShift
     Track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if Destroyed or gameProcessed or not Ready or Library.Binding then return end
+        if Destroyed or not Ready or Library.Binding then return end
         if input.KeyCode == toggleKey or input.UserInputType == toggleKey then
-            SetOpen(not IsOpen)
+            -- keyboard toggle works even if Roblox/the game already "processed" the key (e.g. RShift = Shift Lock)
+            if ShouldFire(input, gameProcessed) then
+                SetOpen(not IsOpen)
+            end
         end
     end))
     CloseBtn.MouseButton1Click:Connect(function() Window:Destroy() end)
