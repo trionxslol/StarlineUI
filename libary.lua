@@ -1,4 +1,4 @@
--- // ModernUI V17 - Dynamic Island (top middle), cleaner tabs, modern look
+-- // ModernUI V18 - Matrix / hacker style: one HUD island, matrix rain, terminal boot, mono font
 local Library = {}
 Library.Version = "1.0.0"
 Library.Flags = {}                  -- saved controls (toggle, slider, dropdown, textbox)
@@ -37,9 +37,10 @@ local GuiParent = GetGuiParent()
 -- cleanup old instances (all possible parents, old names too)
 for _, parent in ipairs({ GuiParent, PlayerGui, CoreGui }) do
     pcall(function()
-        for _, name in ipairs({ GUI_NAME, "ModernUI_V14" }) do
-            local old = parent:FindFirstChild(name)
-            if old then old:Destroy() end
+        for _, child in ipairs(parent:GetChildren()) do
+            if child:IsA("ScreenGui") and (string.sub(child.Name, 1, 8) == "ModernUI" or child:FindFirstChild("DynamicIsland", true)) then
+                child:Destroy()
+            end
         end
     end)
 end
@@ -97,8 +98,14 @@ Themes["Forest"] = {
     Text = Color3.fromRGB(235, 250, 240), SubText = Color3.fromRGB(130, 165, 140),
     Stroke = Color3.fromRGB(36, 66, 46)
 }
-local ThemeOrder = { "Modern Dark", "Cyberpunk", "Ocean", "Amethyst", "Crimson", "Forest" }
-local CurrentTheme = Themes["Modern Dark"]
+Themes["Matrix"] = {
+    Main = Color3.fromRGB(3, 9, 5), Sidebar = Color3.fromRGB(2, 6, 3),
+    Element = Color3.fromRGB(7, 20, 11), Accent = Color3.fromRGB(0, 255, 70),
+    Text = Color3.fromRGB(195, 255, 210), SubText = Color3.fromRGB(70, 160, 90),
+    Stroke = Color3.fromRGB(0, 74, 28)
+}
+local ThemeOrder = { "Matrix", "Modern Dark", "Cyberpunk", "Ocean", "Amethyst", "Crimson", "Forest" }
+local CurrentTheme = Themes["Matrix"]
 local Themed = {}          -- { {Inst, Prop, Key} }
 local ThemeCallbacks = {}  -- functions that re-render state-dependent colors
 
@@ -224,7 +231,7 @@ end
 
 local function MakeLabel(parent, text, size, font, colorKey, props)
     local lbl = Create("TextLabel", {
-        BackgroundTransparency = 1, Text = text, TextSize = size or 14, Font = font or Enum.Font.Gotham,
+        BackgroundTransparency = 1, Text = text, TextSize = size or 14, Font = font or Enum.Font.Code,
         TextXAlignment = Enum.TextXAlignment.Left, Parent = parent
     })
     if props then for k, v in pairs(props) do lbl[k] = v end end
@@ -232,39 +239,53 @@ local function MakeLabel(parent, text, size, font, colorKey, props)
     return lbl
 end
 
--- // Loading animation
-local function PlayLoadingAnimation(onDone)
-    local Holder = Create("Frame", {
-        Size = UDim2.fromOffset(70, 70), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 100, Parent = ScreenGui
-    })
-    local Ring = Create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = Holder })
-    Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Ring })
-    local RingStroke = Create("UIStroke", { Thickness = 4, Color = CurrentTheme.Accent, Parent = Ring })
-    local Gradient = Create("UIGradient", {
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0.85), NumberSequenceKeypoint.new(1, 1)
-        }),
-        Parent = RingStroke
-    })
-    local Text = Create("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, 12), BackgroundTransparency = 1,
-        Text = "LOADING", TextColor3 = CurrentTheme.Accent, TextSize = 12, Font = Enum.Font.GothamBold, Parent = Holder
-    })
-    local conn = RunService.RenderStepped:Connect(function(dt)
-        Gradient.Rotation = (Gradient.Rotation + 360 * dt) % 360
-    end)
-    Tween(Text, { TextTransparency = 0.5 }, 0.8, Enum.EasingStyle.Sine)
+-- // Loading animation: terminal boot sequence
+local BOOT_LINES = {
+    "> initializing core...",
+    "> bypassing firewall ......... OK",
+    "> decrypting modules ........ OK",
+    "> injecting interface ....... OK",
+    "> ACCESS GRANTED"
+}
 
-    task.delay(1.2, function()
-        conn:Disconnect()
-        Tween(Ring, { Size = UDim2.fromScale(0, 0), Position = UDim2.fromScale(0.5, 0.5) }, 0.35)
-        Tween(RingStroke, { Transparency = 1 }, 0.35)
-        Tween(Text, { TextTransparency = 1 }, 0.35)
-        task.delay(0.4, function()
-            Holder:Destroy()
-            if onDone then onDone() end
-        end)
+local function PlayLoadingAnimation(onDone, name)
+    local Box = Create("Frame", {
+        Size = UDim2.fromOffset(330, 132), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        BackgroundColor3 = Color3.fromRGB(2, 7, 3), BackgroundTransparency = 0.03, BorderSizePixel = 0,
+        ClipsDescendants = true, ZIndex = 100, Parent = ScreenGui
+    })
+    Corner(Box, 10)
+    local BoxStroke = Create("UIStroke", { Thickness = 1.5, Color = CurrentTheme.Accent, Parent = Box })
+    local Header = Create("TextLabel", {
+        Size = UDim2.new(1, -24, 0, 22), Position = UDim2.new(0, 12, 0, 6), BackgroundTransparency = 1,
+        Text = "root@" .. string.lower(tostring(name or "ui")) .. ":~#", TextColor3 = CurrentTheme.SubText,
+        TextSize = 12, Font = Enum.Font.Code, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 101, Parent = Box
+    })
+    local Body = Create("TextLabel", {
+        Size = UDim2.new(1, -24, 1, -34), Position = UDim2.new(0, 12, 0, 28), BackgroundTransparency = 1,
+        Text = "", TextColor3 = CurrentTheme.Accent, TextSize = 13, Font = Enum.Font.Code,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 101, Parent = Box
+    })
+    task.spawn(function()
+        local shown = {}
+        for _, line in ipairs(BOOT_LINES) do
+            local prefix = table.concat(shown, "\n") .. (#shown > 0 and "\n" or "")
+            for i = 1, #line, 2 do
+                Body.Text = prefix .. string.sub(line, 1, i) .. "_"
+                task.wait(0.014)
+            end
+            table.insert(shown, line)
+            Body.Text = table.concat(shown, "\n")
+            task.wait(0.07)
+        end
+        task.wait(0.25)
+        Tween(Box, { BackgroundTransparency = 1 }, 0.3)
+        Tween(BoxStroke, { Transparency = 1 }, 0.3)
+        Tween(Header, { TextTransparency = 1 }, 0.3)
+        Tween(Body, { TextTransparency = 1 }, 0.3)
+        task.wait(0.35)
+        Box:Destroy()
+        if onDone then onDone() end
     end)
 end
 
@@ -312,10 +333,10 @@ function Library:Notify(title, content, duration, kind)
     Corner(Bar, 2)
     if kindColor then Bar.BackgroundColor3 = kindColor else Theme(Bar, "BackgroundColor3", "Accent") end
 
-    MakeLabel(Notif, title, 15, Enum.Font.GothamBold, "Text", {
+    MakeLabel(Notif, title, 15, Enum.Font.Code, "Text", {
         Size = UDim2.new(1, -30, 0, 20), Position = UDim2.new(0, 18, 0, 8)
     })
-    MakeLabel(Notif, content, 13, Enum.Font.Gotham, "SubText", {
+    MakeLabel(Notif, content, 13, Enum.Font.Code, "SubText", {
         Size = UDim2.new(1, -30, 0, 28), Position = UDim2.new(0, 18, 0, 28),
         TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top
     })
@@ -352,7 +373,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
     local BlurSize = config.BlurSize or 14
     local UserScale = 1
-    local CurrentThemeName = "Modern Dark"
+    local CurrentThemeName = "Matrix"
     local Blur
     if config.Blur ~= false then
         Blur = Create("BlurEffect", { Name = "ModernUIBlur", Size = 0, Parent = Lighting })
@@ -418,10 +439,10 @@ function Library:CreateWindow(titleText, toggleKey, config)
     SidebarStroke.Transparency = 0.5
 
     -- Brand block: version + game name
-    local VersionLabel = MakeLabel(Sidebar, FormatVersion(config.Version or Library.Version), 14, Enum.Font.GothamBold, "Accent", {
+    local VersionLabel = MakeLabel(Sidebar, FormatVersion(config.Version or Library.Version), 14, Enum.Font.Code, "Accent", {
         Size = UDim2.new(1, -24, 0, 16), Position = UDim2.new(0, 14, 0, 12)
     })
-    local GameLabel = MakeLabel(Sidebar, config.Game or GetGameName(), 11, Enum.Font.Gotham, "SubText", {
+    local GameLabel = MakeLabel(Sidebar, config.Game or GetGameName(), 11, Enum.Font.Code, "SubText", {
         Size = UDim2.new(1, -24, 0, 14), Position = UDim2.new(0, 14, 0, 29), TextTruncate = Enum.TextTruncate.AtEnd
     })
     local BrandDivider = Create("Frame", {
@@ -442,17 +463,17 @@ function Library:CreateWindow(titleText, toggleKey, config)
     Corner(Avatar, 18)
     local AvatarStroke = Create("UIStroke", { Thickness = 1.5, Parent = Avatar })
     Theme(AvatarStroke, "Color", "Accent")
-    MakeLabel(Profile, LocalPlayer.DisplayName, 13, Enum.Font.GothamBold, "Text", {
+    MakeLabel(Profile, LocalPlayer.DisplayName, 13, Enum.Font.Code, "Text", {
         Size = UDim2.new(1, -44, 0, 16), Position = UDim2.new(0, 44, 0, 6), TextTruncate = Enum.TextTruncate.AtEnd
     })
-    MakeLabel(Profile, "@" .. LocalPlayer.Name, 11, Enum.Font.Gotham, "SubText", {
+    MakeLabel(Profile, "@" .. LocalPlayer.Name, 11, Enum.Font.Code, "SubText", {
         Size = UDim2.new(1, -44, 0, 14), Position = UDim2.new(0, 44, 0, 22), TextTruncate = Enum.TextTruncate.AtEnd
     })
 
     local SearchBox = Create("TextBox", {
         Name = "Search", Size = UDim2.new(1, -24, 0, 26), Position = UDim2.new(0, 12, 0, 60),
         BackgroundTransparency = 0.3, Text = "", PlaceholderText = "Search...", TextSize = 12,
-        Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, Parent = Sidebar
+        Font = Enum.Font.Code, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, Parent = Sidebar
     })
     Theme(SearchBox, "BackgroundColor3", "Element")
     Theme(SearchBox, "TextColor3", "Text")
@@ -478,13 +499,37 @@ function Library:CreateWindow(titleText, toggleKey, config)
     local TitleBar = Create("Frame", {
         Size = UDim2.new(1, -170, 0, 64), Position = UDim2.new(0, 166, 0, 0), BackgroundTransparency = 1, Parent = MainFrame
     })
-    MakeLabel(TitleBar, titleText or "UI NAME", 28, Enum.Font.GothamBold, "Text", {
+    local baseTitle = "> " .. tostring(titleText or "UI NAME")
+    local TitleLabel = MakeLabel(TitleBar, baseTitle, 26, Enum.Font.Code, "Text", {
         Size = UDim2.new(1, -50, 1, 0), Position = UDim2.new(0, 8, 0, 0)
     })
+    task.spawn(function()
+        local glyphs = "01#$%&@!?<>/|"
+        local cursor = false
+        while not Destroyed do
+            cursor = not cursor
+            local txt = baseTitle
+            local glitched = false
+            if math.random() < 0.14 and #txt > 3 then
+                local i = math.random(3, #txt)
+                local g = math.random(1, #glyphs)
+                txt = string.sub(txt, 1, i - 1) .. string.sub(glyphs, g, g) .. string.sub(txt, i + 1)
+                glitched = true
+            end
+            TitleLabel.Text = txt .. (cursor and "_" or " ")
+            if glitched then
+                task.wait(0.09)
+                TitleLabel.Text = baseTitle .. (cursor and "_" or " ")
+                task.wait(0.41)
+            else
+                task.wait(0.5)
+            end
+        end
+    end)
 
     local CloseBtn = Create("TextButton", {
         Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -42, 0, 17), BackgroundTransparency = 0.3,
-        Text = "X", TextColor3 = Color3.fromRGB(255, 100, 100), TextSize = 15, Font = Enum.Font.GothamBold,
+        Text = "X", TextColor3 = Color3.fromRGB(255, 100, 100), TextSize = 15, Font = Enum.Font.Code,
         AutoButtonColor = false, Parent = MainFrame
     })
     Theme(CloseBtn, "BackgroundColor3", "Element")
@@ -537,6 +582,71 @@ function Library:CreateWindow(titleText, toggleKey, config)
         end))
     end
 
+    -- // Matrix rain (behind everything, only animates while the window is open)
+    local RainEnabled = config.Rain ~= false
+    local Rain = Create("Frame", {
+        Name = "MatrixRain", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true,
+        ZIndex = 0, Visible = RainEnabled, Parent = MainFrame
+    })
+    local RAIN_CHARS = "01ABCDEF23456789$#@%&*+=<>/"
+    local RAIN_COLS, RAIN_LEN, RAIN_SIZE, RAIN_H = 30, 14, 13, 470
+    local function RainText()
+        local t = table.create(RAIN_LEN)
+        for i = 1, RAIN_LEN do
+            local c = math.random(1, #RAIN_CHARS)
+            t[i] = string.sub(RAIN_CHARS, c, c)
+        end
+        return table.concat(t, "\n")
+    end
+    local RainColumns = {}
+    for i = 1, RAIN_COLS do
+        local x = (i - 1) / RAIN_COLS
+        local y = -math.random(0, RAIN_H)
+        local Col = Create("TextLabel", {
+            Size = UDim2.fromOffset(RAIN_SIZE, RAIN_SIZE * RAIN_LEN), Position = UDim2.new(x, 0, 0, y),
+            BackgroundTransparency = 1, Text = RainText(), TextSize = RAIN_SIZE, Font = Enum.Font.Code,
+            TextYAlignment = Enum.TextYAlignment.Top, TextTransparency = 0.55, ZIndex = 0, Parent = Rain
+        })
+        Theme(Col, "TextColor3", "Accent")
+        Create("UIGradient", {
+            Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+            Rotation = 90, Parent = Col
+        })
+        table.insert(RainColumns, { Label = Col, X = x, Y = y, Speed = math.random(35, 95) })
+    end
+    local Scan = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 60), Position = UDim2.new(0, 0, 0, -60), BorderSizePixel = 0, ZIndex = 0, Parent = Rain
+    })
+    Theme(Scan, "BackgroundColor3", "Accent")
+    Create("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.9), NumberSequenceKeypoint.new(1, 1)
+        }),
+        Rotation = 90, Parent = Scan
+    })
+    local rainTick = 0
+    Track(RunService.RenderStepped:Connect(function(dt)
+        if not (IsOpen and RainEnabled) then return end
+        rainTick = rainTick + dt
+        local mutate = rainTick > 0.12
+        if mutate then rainTick = 0 end
+        for _, c in ipairs(RainColumns) do
+            c.Y = c.Y + c.Speed * dt
+            if c.Y > RAIN_H then
+                c.Y = -(RAIN_SIZE * RAIN_LEN) - math.random(0, 200)
+                c.Speed = math.random(35, 95)
+            end
+            c.Label.Position = UDim2.new(c.X, 0, 0, c.Y)
+            if mutate and math.random() < 0.4 then c.Label.Text = RainText() end
+        end
+        Scan.Position = UDim2.new(0, 0, 0, ((os.clock() * 110) % (RAIN_H + 120)) - 60)
+    end))
+
+    function Window:SetRain(on)
+        RainEnabled = on == true
+        Rain.Visible = RainEnabled
+    end
+
     -- Open / close (token makes rapid toggling safe)
     local openToken = 0
     local function SetOpen(open)
@@ -562,7 +672,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         if Destroyed then return end
         Ready = true
         SetOpen(true)
-    end)
+    end, titleText)
 
     -- // Window API
     local function ApplyTheme(instant)
@@ -608,29 +718,30 @@ function Library:CreateWindow(titleText, toggleKey, config)
         if key then toggleKey = key end
     end
 
-    -- // Dynamic Island (top middle): stats pill, expands on hover, shows notifications, click = open/close menu
-    local ISLAND_BG = Color3.fromRGB(8, 8, 11)
-    local TXT_MAIN = Color3.fromRGB(238, 238, 245)
-    local TXT_SUB = Color3.fromRGB(150, 150, 165)
+    -- // HUD island (the only watermark / HUD): stats pill, hover panel with FPS graph, terminal notifications
+    local ISLAND_BG = Color3.fromRGB(2, 7, 3)
+    local TXT_MAIN = Color3.fromRGB(215, 255, 225)
+    local TXT_SUB = Color3.fromRGB(95, 170, 115)
     local ISLAND_Y = 10
-    local wmTitle = (tostring(titleText or "UI"):gsub("[<>&]", ""))
+    local startTime = os.clock()
+    local wmTitle = string.upper((tostring(titleText or "UI"):gsub("[<>&]", "")))
 
     local function Measure(str, size, font)
         local ok, s = pcall(function() return TextService:GetTextSize(str, size, font, Vector2.new(1000, 100)) end)
-        return ok and s.X or (#str * size * 0.55)
+        return ok and s.X or (#str * size * 0.6)
     end
 
-    local idleW = math.max(Measure(wmTitle .. "  |  000 FPS  |  000 ms", 13, Enum.Font.GothamMedium) + 58, 190)
-    local hoverW = math.max(idleW + 40, 310)
+    local idleW = math.max(Measure("[" .. wmTitle .. "]  000 FPS  000 ms  UP 00:00:00", 13, Enum.Font.Code) + 56, 240)
+    local hoverW = math.max(idleW + 30, 350)
 
     local Island = Create("Frame", {
-        Name = "DynamicIsland", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60),
-        Size = UDim2.fromOffset(idleW, 32), BackgroundColor3 = ISLAND_BG, BackgroundTransparency = 0.04,
+        Name = "DynamicIsland", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -90),
+        Size = UDim2.fromOffset(idleW, 32), BackgroundColor3 = ISLAND_BG, BackgroundTransparency = 0.03,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 10, Visible = config.Watermark ~= false, Parent = ScreenGui
     })
     Corner(Island, 22)
     local IslandStroke = Create("UIStroke", {
-        Thickness = 1, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Island
+        Thickness = 1.2, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Island
     })
     Theme(IslandStroke, "Color", "Accent")
     local IslandDot = Create("Frame", {
@@ -640,62 +751,114 @@ function Library:CreateWindow(titleText, toggleKey, config)
     Corner(IslandDot, 4)
     local Line1 = Create("TextLabel", {
         BackgroundTransparency = 1, Position = UDim2.new(0, 30, 0, 0), Size = UDim2.new(1, -44, 0, 32),
-        RichText = true, Text = "", TextSize = 13, Font = Enum.Font.GothamMedium, TextColor3 = TXT_MAIN,
+        RichText = true, Text = "", TextSize = 13, Font = Enum.Font.Code, TextColor3 = TXT_MAIN,
         TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11, Parent = Island
     })
     local Line2 = Create("TextLabel", {
         BackgroundTransparency = 1, Position = UDim2.new(0, 30, 0, 28), Size = UDim2.new(1, -44, 0, 16),
-        Text = "", TextSize = 11, Font = Enum.Font.Gotham, TextColor3 = TXT_SUB, TextTransparency = 1,
+        Text = "", TextSize = 11, Font = Enum.Font.Code, TextColor3 = TXT_SUB, TextTransparency = 1,
         TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11, Parent = Island
     })
     local IslandHit = Create("TextButton", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 12, Parent = Island
     })
 
-    local hovered, notifActive = false, nil
-    local lastFps, lastPing = 0, 0
+    -- FPS graph (only visible while hovering)
+    local GRAPH_BARS = 36
+    local fpsHistory, Bars = {}, {}
+    local Graph = Create("Frame", {
+        Position = UDim2.new(0, 16, 0, 50), Size = UDim2.new(1, -32, 0, 26), BackgroundTransparency = 1,
+        Visible = false, ZIndex = 11, Parent = Island
+    })
+    Create("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 2),
+        HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        SortOrder = Enum.SortOrder.LayoutOrder, Parent = Graph
+    })
+    for i = 1, GRAPH_BARS do
+        fpsHistory[i] = 0
+        local bar = Create("Frame", {
+            Size = UDim2.fromOffset(6, 2), BackgroundColor3 = CurrentTheme.Accent, BorderSizePixel = 0,
+            LayoutOrder = i, ZIndex = 11, Parent = Graph
+        })
+        Corner(bar, 2)
+        Bars[i] = bar
+    end
+    local function UpdateGraph()
+        for i = 1, GRAPH_BARS do
+            Bars[i].Size = UDim2.fromOffset(6, math.clamp(math.floor((fpsHistory[i] or 0) / 120 * 26), 2, 26))
+            Bars[i].BackgroundColor3 = CurrentTheme.Accent
+        end
+    end
+
+    local hovered, notifActive, typedFor, typeToken = false, nil, nil, 0
+    local lastFps, lastPing, lastMem = 0, 0, 0
+
+    local function Uptime()
+        local t = math.floor(os.clock() - startTime)
+        return string.format("%02d:%02d:%02d", math.floor(t / 3600), math.floor(t / 60) % 60, t % 60)
+    end
 
     local function StatsText()
         local c = CurrentTheme.Accent
         return string.format(
-            '<font color="rgb(%d,%d,%d)"><b>%s</b></font>  |  %d FPS  |  %d ms',
+            '<font color="rgb(%d,%d,%d)">[%s]</font>  %d FPS  %d ms  UP %s',
             math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5),
-            wmTitle, lastFps, lastPing
+            wmTitle, lastFps, lastPing, Uptime()
         )
     end
 
     local function InfoText()
-        return VersionLabel.Text .. "  •  " .. GameLabel.Text .. "  •  " .. os.date("%H:%M")
+        return LocalPlayer.Name .. "@" .. GameLabel.Text .. "  |  " .. VersionLabel.Text .. "  |  MEM " .. lastMem .. "MB"
+    end
+
+    local function TypeOut(label, text, token)
+        task.spawn(function()
+            for i = 1, #text, 2 do
+                if typeToken ~= token or Destroyed then return end
+                label.Text = string.sub(text, 1, i) .. "_"
+                task.wait(0.015)
+            end
+            if typeToken == token and not Destroyed then label.Text = text end
+        end)
     end
 
     local function ApplyIsland()
         if Destroyed then return end
         local w, h, y1, h1 = idleW, 32, 0, 32
+        local showGraph = false
         IslandDot.BackgroundColor3 = CurrentTheme.Accent
         if notifActive then
             local n = notifActive
-            w = math.clamp(math.max(Measure(n.title, 13, Enum.Font.GothamBold), Measure(n.content, 11, Enum.Font.Gotham)) + 60, 230, 440)
+            w = math.clamp(math.max(Measure("> " .. n.title, 13, Enum.Font.Code), Measure(n.content, 11, Enum.Font.Code)) + 60, 240, 460)
             h, y1, h1 = 56, 8, 18
             Line1.RichText = false
-            Line1.Font = Enum.Font.GothamBold
-            Line1.Text = n.title
+            Line1.Text = "> " .. n.title
             Line1.TextColor3 = n.color or TXT_MAIN
-            Line2.Text = n.content
             if n.color then IslandDot.BackgroundColor3 = n.color end
             Tween(Line2, { TextTransparency = 0 }, 0.3)
+            if typedFor ~= n then
+                typedFor = n
+                typeToken = typeToken + 1
+                Line2.Text = ""
+                TypeOut(Line2, n.content, typeToken)
+            end
         else
+            typedFor = nil
             Line1.RichText = true
-            Line1.Font = Enum.Font.GothamMedium
             Line1.TextColor3 = TXT_MAIN
             Line1.Text = StatsText()
             if hovered then
-                w, h, y1, h1 = hoverW, 54, 7, 18
+                w, h, y1, h1 = hoverW, 84, 7, 18
+                showGraph = true
                 Line2.Text = InfoText()
                 Tween(Line2, { TextTransparency = 0 }, 0.3)
             else
                 Tween(Line2, { TextTransparency = 1 }, 0.15)
             end
         end
+        Graph.Visible = showGraph
+        if showGraph then UpdateGraph() end
         Tween(Island, { Size = UDim2.fromOffset(w, h) }, 0.45, Enum.EasingStyle.Back)
         Tween(Line1, { Position = UDim2.new(0, 30, 0, y1), Size = UDim2.new(1, -44, 0, h1) }, 0.35)
     end
@@ -709,7 +872,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         if Ready then SetOpen(not IsOpen) end
     end)
 
-    -- notifications are shown in the island one after another (falls back to toasts if the island is hidden)
+    -- notifications play inside the island one after another (toasts are only the fallback if the island is hidden)
     local islandQueue, islandBusy = {}, false
     local KindColors = {
         success = Color3.fromRGB(90, 220, 130), warning = Color3.fromRGB(255, 190, 80), error = Color3.fromRGB(255, 90, 90)
@@ -752,9 +915,15 @@ function Library:CreateWindow(titleText, toggleKey, config)
             pcall(function()
                 lastPing = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
             end)
+            pcall(function() lastMem = math.floor(Stats:GetTotalMemoryUsageMb() + 0.5) end)
+            table.remove(fpsHistory, 1)
+            table.insert(fpsHistory, lastFps)
             if not notifActive then
                 Line1.Text = StatsText()
-                if hovered then Line2.Text = InfoText() end
+                if hovered then
+                    Line2.Text = InfoText()
+                    UpdateGraph()
+                end
             end
             wmFrames, wmTime = 0, 0
         end
@@ -831,6 +1000,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     local function RefreshTabs()
         for _, t in ipairs(Tabs) do
             local active = (t == ActiveTab)
+            t.Button.Text = (active and "> " or "") .. t.Name
             Tween(t.Button, {
                 TextColor3 = active and CurrentTheme.Accent or CurrentTheme.SubText,
                 BackgroundTransparency = active and 0.85 or 1
@@ -855,7 +1025,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
         local Button = Create("TextButton", {
             Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = name,
-            TextColor3 = CurrentTheme.SubText, TextSize = 14, Font = Enum.Font.GothamBold,
+            TextColor3 = CurrentTheme.SubText, TextSize = 14, Font = Enum.Font.Code,
             TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, Parent = TabList
         })
         Theme(Button, "BackgroundColor3", "Accent")
@@ -875,7 +1045,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Create("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Page })
         Create("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), Parent = Page })
 
-        local TabObj = { Button = Button, Page = Page, Indicator = Indicator }
+        local TabObj = { Button = Button, Page = Page, Indicator = Indicator, Name = name }
         table.insert(Tabs, TabObj)
 
         Button.MouseEnter:Connect(function()
@@ -894,7 +1064,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
         -- Section header
         function Tab:AddSection(text)
-            MakeLabel(Page, string.upper(tostring(text)), 11, Enum.Font.GothamBold, "Accent", {
+            MakeLabel(Page, string.upper(tostring(text)), 11, Enum.Font.Code, "Accent", {
                 Size = UDim2.new(1, 0, 0, 26), TextYAlignment = Enum.TextYAlignment.Bottom
             })
         end
@@ -907,7 +1077,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
         function Tab:AddLabel(text)
             local Row = MakeRow(Page, 32)
-            local Lbl = MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            local Lbl = MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, -24, 1, 0), Position = UDim2.new(0, 12, 0, 0)
             })
             return { Set = function(newText) Lbl.Text = tostring(newText) end }
@@ -916,7 +1086,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         function Tab:AddButton(text, callback)
             local Row, RowStroke = MakeRow(Page, 36)
             local Hit = MakeHit(Row)
-            MakeLabel(Row, text, 14, Enum.Font.GothamMedium, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Center, Active = false
             })
             AddHover(Hit, RowStroke)
@@ -932,7 +1102,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         function Tab:AddToggle(text, default, callback, flag)
             local Row, RowStroke = MakeRow(Page, 38)
             local Hit = MakeHit(Row)
-            MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, -70, 1, 0), Position = UDim2.new(0, 12, 0, 0)
             })
             AddHover(Hit, RowStroke)
@@ -983,10 +1153,10 @@ function Library:CreateWindow(titleText, toggleKey, config)
             default = math.clamp(default, min, max)
 
             local Row, RowStroke = MakeRow(Page, 50)
-            MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, -90, 0, 18), Position = UDim2.new(0, 12, 0, 7)
             })
-            local ValueLabel = MakeLabel(Row, tostring(default), 14, Enum.Font.GothamBold, "Accent", {
+            local ValueLabel = MakeLabel(Row, tostring(default), 14, Enum.Font.Code, "Accent", {
                 Size = UDim2.new(0, 70, 0, 18), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 7),
                 TextXAlignment = Enum.TextXAlignment.Right
             })
@@ -1055,10 +1225,10 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = Row
             })
             Create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Row })
-            MakeLabel(Row, title, 14, Enum.Font.GothamBold, "Text", {
+            MakeLabel(Row, title, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, LayoutOrder = 1
             })
-            local Body = MakeLabel(Row, content, 13, Enum.Font.Gotham, "SubText", {
+            local Body = MakeLabel(Row, content, 13, Enum.Font.Code, "SubText", {
                 Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
                 TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2
             })
@@ -1069,7 +1239,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             local Row, RowStroke = MakeRow(Page, 36)
             local Box = Create("TextBox", {
                 Size = UDim2.new(1, -24, 1, 0), Position = UDim2.new(0, 12, 0, 0), BackgroundTransparency = 1,
-                Text = default or "", PlaceholderText = text, TextSize = 14, Font = Enum.Font.Gotham,
+                Text = default or "", PlaceholderText = text, TextSize = 14, Font = Enum.Font.Code,
                 TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, Parent = Row
             })
             Theme(Box, "TextColor3", "Text")
@@ -1105,7 +1275,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             local FrameStroke = Stroke(Frame)
             FrameStroke.Transparency = 0.2
 
-            MakeLabel(Frame, "LIVE CONSOLE", 13, Enum.Font.GothamBold, "Accent", {
+            MakeLabel(Frame, "LIVE CONSOLE", 13, Enum.Font.Code, "Accent", {
                 Size = UDim2.new(1, -24, 0, 28), Position = UDim2.new(0, 12, 0, 0)
             })
 
@@ -1163,14 +1333,14 @@ function Library:CreateWindow(titleText, toggleKey, config)
             Hit.Size = UDim2.new(1, 0, 0, 38)
             AddHover(Hit, RowStroke)
 
-            MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(0.5, -12, 0, 38), Position = UDim2.new(0, 12, 0, 0)
             })
-            local ValueLabel = MakeLabel(Row, "", 13, Enum.Font.GothamBold, "Accent", {
+            local ValueLabel = MakeLabel(Row, "", 13, Enum.Font.Code, "Accent", {
                 Size = UDim2.new(0.5, -40, 0, 38), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -32, 0, 0),
                 TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd
             })
-            local Arrow = MakeLabel(Row, ">", 14, Enum.Font.GothamBold, "SubText", {
+            local Arrow = MakeLabel(Row, ">", 14, Enum.Font.Code, "SubText", {
                 Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -18, 0, 19),
                 TextXAlignment = Enum.TextXAlignment.Center
             })
@@ -1214,7 +1384,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             for _, option in ipairs(options) do
                 local Btn = Create("TextButton", {
                     Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0.5, Text = option, TextSize = 13,
-                    Font = Enum.Font.Gotham, AutoButtonColor = false, Parent = List
+                    Font = Enum.Font.Code, AutoButtonColor = false, Parent = List
                 })
                 Theme(Btn, "BackgroundColor3", "Main")
                 Corner(Btn, 6)
@@ -1268,7 +1438,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             for _, option in ipairs(options) do
                 local Btn = Create("TextButton", {
                     Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0.5, Text = option, TextSize = 13,
-                    Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, Parent = List
+                    Font = Enum.Font.Code, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, Parent = List
                 })
                 Theme(Btn, "BackgroundColor3", "Main")
                 Theme(Btn, "TextColor3", "Text")
@@ -1300,12 +1470,12 @@ function Library:CreateWindow(titleText, toggleKey, config)
             local Hit = MakeHit(Row)
             AddHover(Hit, RowStroke)
             AddClickScale(Hit, Row)
-            MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, -120, 1, 0), Position = UDim2.new(0, 12, 0, 0)
             })
             local Pill = Create("TextLabel", {
                 Size = UDim2.fromOffset(90, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
-                BackgroundTransparency = 0.2, Text = FormatKey(defaultKey), TextSize = 12, Font = Enum.Font.GothamBold, Parent = Row
+                BackgroundTransparency = 0.2, Text = FormatKey(defaultKey), TextSize = 12, Font = Enum.Font.Code, Parent = Row
             })
             Theme(Pill, "BackgroundColor3", "Sidebar")
             Theme(Pill, "TextColor3", "Accent")
@@ -1358,7 +1528,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             local Hit = MakeHit(Row)
             Hit.Size = UDim2.new(1, 0, 0, 38)
             AddHover(Hit, RowStroke)
-            MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, -60, 0, 38), Position = UDim2.new(0, 12, 0, 0)
             })
             local Swatch = Create("Frame", {
@@ -1389,7 +1559,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 local Txt = Create("TextLabel", {
                     Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = name .. ": " .. value,
                     TextColor3 = Color3.new(1, 1, 1), TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.4,
-                    TextSize = 12, Font = Enum.Font.GothamBold, ZIndex = 2, Parent = Slider
+                    TextSize = 12, Font = Enum.Font.Code, ZIndex = 2, Parent = Slider
                 })
                 MakeDraggable(Slider, Slider, function(rel)
                     local v = math.floor(rel * 255 + 0.5)
@@ -1413,10 +1583,10 @@ function Library:CreateWindow(titleText, toggleKey, config)
         function Tab:AddProgressBar(text, defaultPercent)
             defaultPercent = math.clamp(tonumber(defaultPercent) or 0, 0, 100)
             local Row = MakeRow(Page, 50)
-            MakeLabel(Row, text, 14, Enum.Font.Gotham, "Text", {
+            MakeLabel(Row, text, 14, Enum.Font.Code, "Text", {
                 Size = UDim2.new(1, -90, 0, 18), Position = UDim2.new(0, 12, 0, 7)
             })
-            local Percent = MakeLabel(Row, defaultPercent .. "%", 14, Enum.Font.GothamBold, "Accent", {
+            local Percent = MakeLabel(Row, defaultPercent .. "%", 14, Enum.Font.Code, "Accent", {
                 Size = UDim2.new(0, 70, 0, 18), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 7),
                 TextXAlignment = Enum.TextXAlignment.Right
             })
@@ -1442,7 +1612,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     end
 
     -- // Persistence (needs executor file functions, silently skipped otherwise)
-    local SETTINGS_FILE = "ModernUI_Settings.json"
+    local SETTINGS_FILE = "ModernUI_Settings_v2.json"
     local CONFIG_FOLDER = "ModernUI_Configs"
 
     local function CanFile()
@@ -1528,6 +1698,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Window:SetBlur(Settings.Blur)
         Window:SetScale(Settings.Scale / 100)
         Window:SetWatermark(Settings.Watermark)
+        if Settings.Rain == nil then Settings.Rain = config.Rain ~= false end
+        Window:SetRain(Settings.Rain)
         Library.NotificationsEnabled = Settings.Notifications
         local savedKey = ResolveSavedKey(Settings.ToggleKey)
         if savedKey then toggleKey = savedKey end
@@ -1565,9 +1737,14 @@ function Library:CreateWindow(titleText, toggleKey, config)
             Settings.Scale = v
             SaveSettings()
         end)
-        Tab:AddToggle("Dynamic Island", Settings.Watermark, function(v)
+        Tab:AddToggle("HUD Island", Settings.Watermark, function(v)
             Window:SetWatermark(v)
             Settings.Watermark = v
+            SaveSettings()
+        end)
+        Tab:AddToggle("Matrix Rain", Settings.Rain, function(v)
+            Window:SetRain(v)
+            Settings.Rain = v
             SaveSettings()
         end)
         Tab:AddToggle("Notifications", Settings.Notifications, function(v)
@@ -1598,15 +1775,15 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
         Tab:AddSection("Misc")
         Tab:AddButton("Reset Appearance", function()
-            Window:SetTheme("Modern Dark")
+            Window:SetTheme("Matrix")
             Window:SetTransparency(8)
             Window:SetBlur(defaultBlur)
             Window:SetScale(1)
-            ThemeDD.Set("Modern Dark")
+            ThemeDD.Set("Matrix")
             TransSlider.Set(8)
             BlurSlider.Set(defaultBlur)
             ScaleSlider.Set(100)
-            Settings.Theme, Settings.Accent = "Modern Dark", nil
+            Settings.Theme, Settings.Accent = "Matrix", nil
             Settings.Transparency, Settings.Blur, Settings.Scale = 8, defaultBlur, 100
             SaveSettings()
             Library:Notify("Appearance reset", "Default look restored", 3, "success")
@@ -1620,7 +1797,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     if config.MobileButton ~= false and UserInputService.TouchEnabled then
         local Mobile = Create("TextButton", {
             Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0, 14, 0.5, -23), BackgroundTransparency = 0.1,
-            Text = string.upper(string.sub(tostring(titleText or "U"), 1, 1)), TextSize = 20, Font = Enum.Font.GothamBold,
+            Text = string.upper(string.sub(tostring(titleText or "U"), 1, 1)), TextSize = 20, Font = Enum.Font.Code,
             TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Parent = ScreenGui
         })
         Theme(Mobile, "BackgroundColor3", "Accent")
