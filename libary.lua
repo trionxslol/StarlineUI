@@ -1,4 +1,4 @@
--- // ModernUI V16 - Fixes: always on top (DisplayOrder + gethui/CoreGui), rounded bars, reliable toggle key
+-- // ModernUI V17 - Dynamic Island (top middle), cleaner tabs, modern look
 local Library = {}
 Library.Version = "1.0.0"
 Library.Flags = {}                  -- saved controls (toggle, slider, dropdown, textbox)
@@ -14,6 +14,7 @@ local Lighting = game:GetService("Lighting")
 local MarketplaceService = game:GetService("MarketplaceService")
 local HttpService = game:GetService("HttpService")
 local Stats = game:GetService("Stats")
+local TextService = game:GetService("TextService")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 
@@ -191,7 +192,7 @@ local function MakeRow(parent, height)
         BorderSizePixel = 0, ClipsDescendants = true, Parent = parent
     })
     Theme(Row, "BackgroundColor3", "Element")
-    Corner(Row, 8)
+    Corner(Row, 10)
     local RowStroke = Stroke(Row)
     RowStroke.Transparency = 0.2
     return Row, RowStroke
@@ -206,9 +207,11 @@ end
 local function AddHover(hit, rowStroke)
     hit.MouseEnter:Connect(function()
         Tween(rowStroke, { Color = CurrentTheme.Accent, Transparency = 0.35 }, 0.15)
+        if rowStroke.Parent then Tween(rowStroke.Parent, { BackgroundTransparency = 0.15 }, 0.15) end
     end)
     hit.MouseLeave:Connect(function()
         Tween(rowStroke, { Color = CurrentTheme.Stroke, Transparency = 0.2 }, 0.15)
+        if rowStroke.Parent then Tween(rowStroke.Parent, { BackgroundTransparency = 0.3 }, 0.15) end
     end)
 end
 
@@ -284,6 +287,7 @@ end
 function Library:Notify(title, content, duration, kind)
     if not Library.NotificationsEnabled then return end
     duration = duration or 3
+    if Library._IslandNotify and Library._IslandNotify(title, content, duration, kind) then return end
     local NotifColors = {
         success = Color3.fromRGB(90, 220, 130),
         warning = Color3.fromRGB(255, 190, 80),
@@ -356,7 +360,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
     -- Holder (centered, scalable, shadow lives outside the clipped frame)
     local Holder = Create("Frame", {
-        Name = "Window", Size = UDim2.fromOffset(650, 450), AnchorPoint = Vector2.new(0.5, 0.5),
+        Name = "Window", Size = UDim2.fromOffset(680, 470), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Visible = false, Parent = ScreenGui
     })
     local HolderScale = Create("UIScale", { Scale = 0.9, Parent = Holder })
@@ -371,9 +375,17 @@ function Library:CreateWindow(titleText, toggleKey, config)
         BorderSizePixel = 0, ClipsDescendants = true, Parent = Holder
     })
     Theme(MainFrame, "BackgroundColor3", "Main")
-    Corner(MainFrame, 14)
-    local MainStroke = Stroke(MainFrame)
-    MainStroke.Transparency = 0.1
+    Corner(MainFrame, 16)
+    local MainStroke = Create("UIStroke", {
+        Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = MainFrame
+    })
+    Theme(MainStroke, "Color", "Accent")
+    Create("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.5, 0.9), NumberSequenceKeypoint.new(1, 0.45)
+        }),
+        Rotation = 45, Parent = MainStroke
+    })
     Create("UIGradient", {
         Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 190, 200)),
         Rotation = 125, Parent = MainFrame
@@ -596,45 +608,160 @@ function Library:CreateWindow(titleText, toggleKey, config)
         if key then toggleKey = key end
     end
 
-    -- Watermark (title | version | FPS | ping), always visible HUD
-    local Watermark = Create("Frame", {
-        Name = "Watermark", Size = UDim2.new(0, 0, 0, 28), AutomaticSize = Enum.AutomaticSize.X,
-        Position = UDim2.new(0, 14, 0, 14), BackgroundTransparency = 0.15, BorderSizePixel = 0,
-        Visible = config.Watermark ~= false, Parent = ScreenGui
-    })
-    Theme(Watermark, "BackgroundColor3", "Main")
-    Corner(Watermark, 8)
-    Stroke(Watermark)
-    Create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = Watermark })
-    local WatermarkText = Create("TextLabel", {
-        Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1,
-        RichText = true, Text = "", TextSize = 13, Font = Enum.Font.GothamMedium, Parent = Watermark
-    })
-    Theme(WatermarkText, "TextColor3", "SubText")
-
+    -- // Dynamic Island (top middle): stats pill, expands on hover, shows notifications, click = open/close menu
+    local ISLAND_BG = Color3.fromRGB(8, 8, 11)
+    local TXT_MAIN = Color3.fromRGB(238, 238, 245)
+    local TXT_SUB = Color3.fromRGB(150, 150, 165)
+    local ISLAND_Y = 10
     local wmTitle = (tostring(titleText or "UI"):gsub("[<>&]", ""))
+
+    local function Measure(str, size, font)
+        local ok, s = pcall(function() return TextService:GetTextSize(str, size, font, Vector2.new(1000, 100)) end)
+        return ok and s.X or (#str * size * 0.55)
+    end
+
+    local idleW = math.max(Measure(wmTitle .. "  |  000 FPS  |  000 ms", 13, Enum.Font.GothamMedium) + 58, 190)
+    local hoverW = math.max(idleW + 40, 310)
+
+    local Island = Create("Frame", {
+        Name = "DynamicIsland", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60),
+        Size = UDim2.fromOffset(idleW, 32), BackgroundColor3 = ISLAND_BG, BackgroundTransparency = 0.04,
+        BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 10, Visible = config.Watermark ~= false, Parent = ScreenGui
+    })
+    Corner(Island, 22)
+    local IslandStroke = Create("UIStroke", {
+        Thickness = 1, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Island
+    })
+    Theme(IslandStroke, "Color", "Accent")
+    local IslandDot = Create("Frame", {
+        Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0, 16),
+        BackgroundColor3 = CurrentTheme.Accent, BorderSizePixel = 0, ZIndex = 11, Parent = Island
+    })
+    Corner(IslandDot, 4)
+    local Line1 = Create("TextLabel", {
+        BackgroundTransparency = 1, Position = UDim2.new(0, 30, 0, 0), Size = UDim2.new(1, -44, 0, 32),
+        RichText = true, Text = "", TextSize = 13, Font = Enum.Font.GothamMedium, TextColor3 = TXT_MAIN,
+        TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11, Parent = Island
+    })
+    local Line2 = Create("TextLabel", {
+        BackgroundTransparency = 1, Position = UDim2.new(0, 30, 0, 28), Size = UDim2.new(1, -44, 0, 16),
+        Text = "", TextSize = 11, Font = Enum.Font.Gotham, TextColor3 = TXT_SUB, TextTransparency = 1,
+        TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11, Parent = Island
+    })
+    local IslandHit = Create("TextButton", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 12, Parent = Island
+    })
+
+    local hovered, notifActive = false, nil
+    local lastFps, lastPing = 0, 0
+
+    local function StatsText()
+        local c = CurrentTheme.Accent
+        return string.format(
+            '<font color="rgb(%d,%d,%d)"><b>%s</b></font>  |  %d FPS  |  %d ms',
+            math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5),
+            wmTitle, lastFps, lastPing
+        )
+    end
+
+    local function InfoText()
+        return VersionLabel.Text .. "  •  " .. GameLabel.Text .. "  •  " .. os.date("%H:%M")
+    end
+
+    local function ApplyIsland()
+        if Destroyed then return end
+        local w, h, y1, h1 = idleW, 32, 0, 32
+        IslandDot.BackgroundColor3 = CurrentTheme.Accent
+        if notifActive then
+            local n = notifActive
+            w = math.clamp(math.max(Measure(n.title, 13, Enum.Font.GothamBold), Measure(n.content, 11, Enum.Font.Gotham)) + 60, 230, 440)
+            h, y1, h1 = 56, 8, 18
+            Line1.RichText = false
+            Line1.Font = Enum.Font.GothamBold
+            Line1.Text = n.title
+            Line1.TextColor3 = n.color or TXT_MAIN
+            Line2.Text = n.content
+            if n.color then IslandDot.BackgroundColor3 = n.color end
+            Tween(Line2, { TextTransparency = 0 }, 0.3)
+        else
+            Line1.RichText = true
+            Line1.Font = Enum.Font.GothamMedium
+            Line1.TextColor3 = TXT_MAIN
+            Line1.Text = StatsText()
+            if hovered then
+                w, h, y1, h1 = hoverW, 54, 7, 18
+                Line2.Text = InfoText()
+                Tween(Line2, { TextTransparency = 0 }, 0.3)
+            else
+                Tween(Line2, { TextTransparency = 1 }, 0.15)
+            end
+        end
+        Tween(Island, { Size = UDim2.fromOffset(w, h) }, 0.45, Enum.EasingStyle.Back)
+        Tween(Line1, { Position = UDim2.new(0, 30, 0, y1), Size = UDim2.new(1, -44, 0, h1) }, 0.35)
+    end
+    OnTheme(ApplyIsland)
+    ApplyIsland()
+    Tween(Island, { Position = UDim2.new(0.5, 0, 0, ISLAND_Y) }, 0.6, Enum.EasingStyle.Back)
+
+    IslandHit.MouseEnter:Connect(function() hovered = true; ApplyIsland() end)
+    IslandHit.MouseLeave:Connect(function() hovered = false; ApplyIsland() end)
+    IslandHit.MouseButton1Click:Connect(function()
+        if Ready then SetOpen(not IsOpen) end
+    end)
+
+    -- notifications are shown in the island one after another (falls back to toasts if the island is hidden)
+    local islandQueue, islandBusy = {}, false
+    local KindColors = {
+        success = Color3.fromRGB(90, 220, 130), warning = Color3.fromRGB(255, 190, 80), error = Color3.fromRGB(255, 90, 90)
+    }
+    local function ShowNextIsland()
+        if islandBusy or Destroyed then return end
+        local n = table.remove(islandQueue, 1)
+        if not n then return end
+        islandBusy = true
+        notifActive = n
+        ApplyIsland()
+        task.delay(n.duration, function()
+            if Destroyed then return end
+            notifActive = nil
+            ApplyIsland()
+            task.delay(0.5, function()
+                islandBusy = false
+                ShowNextIsland()
+            end)
+        end)
+    end
+    Library._IslandNotify = function(title, content, duration, kind)
+        if Destroyed or not Island.Visible then return false end
+        if #islandQueue >= 8 then table.remove(islandQueue, 1) end
+        table.insert(islandQueue, {
+            title = tostring(title), content = tostring(content), duration = duration or 3,
+            color = KindColors[string.lower(tostring(kind or ""))]
+        })
+        ShowNextIsland()
+        return true
+    end
+
     local wmFrames, wmTime = 0, 0
     Track(RunService.RenderStepped:Connect(function(dt)
         wmFrames = wmFrames + 1
         wmTime = wmTime + dt
+        IslandDot.BackgroundTransparency = 0.35 * (0.5 + 0.5 * math.sin(os.clock() * 3))
         if wmTime >= 0.5 then
-            local fps = math.floor(wmFrames / wmTime + 0.5)
-            local ping = 0
+            lastFps = math.floor(wmFrames / wmTime + 0.5)
             pcall(function()
-                ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+                lastPing = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
             end)
-            local c = CurrentTheme.Accent
-            WatermarkText.Text = string.format(
-                '<font color="rgb(%d,%d,%d)"><b>%s</b></font>  |  %s  |  %d FPS  |  %d ms',
-                math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5),
-                wmTitle, VersionLabel.Text, fps, ping
-            )
+            if not notifActive then
+                Line1.Text = StatsText()
+                if hovered then Line2.Text = InfoText() end
+            end
             wmFrames, wmTime = 0, 0
         end
     end))
 
     function Window:SetWatermark(visible)
-        Watermark.Visible = visible == true
+        Island.Visible = visible == true
     end
 
     function Window:SetTransparency(amount)
@@ -663,6 +790,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     function Window:Destroy()
         if Destroyed then return end
         Destroyed = true
+        Library._IslandNotify = nil
         for _, c in ipairs(Connections) do
             if c and c.Connected then c:Disconnect() end
         end
@@ -705,9 +833,9 @@ function Library:CreateWindow(titleText, toggleKey, config)
             local active = (t == ActiveTab)
             Tween(t.Button, {
                 TextColor3 = active and CurrentTheme.Accent or CurrentTheme.SubText,
-                BackgroundTransparency = active and 0.25 or 1
+                BackgroundTransparency = active and 0.85 or 1
             }, 0.2)
-            Tween(t.Indicator, { BackgroundTransparency = active and 0 or 1 }, 0.2)
+            Tween(t.Indicator, { Transparency = active and 0.6 or 1 }, 0.2)
         end
     end
     OnTheme(RefreshTabs)
@@ -730,15 +858,13 @@ function Library:CreateWindow(titleText, toggleKey, config)
             TextColor3 = CurrentTheme.SubText, TextSize = 14, Font = Enum.Font.GothamBold,
             TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, Parent = TabList
         })
-        Theme(Button, "BackgroundColor3", "Element")
-        Corner(Button, 8)
+        Theme(Button, "BackgroundColor3", "Accent")
+        Corner(Button, 10)
         Create("UIPadding", { PaddingLeft = UDim.new(0, 14), Parent = Button })
-        local Indicator = Create("Frame", {
-            Size = UDim2.fromOffset(3, 16), Position = UDim2.new(0, 3, 0.5, -8),
-            BackgroundTransparency = 1, BorderSizePixel = 0, Parent = Button
+        local Indicator = Create("UIStroke", {
+            Thickness = 1, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Button
         })
-        Theme(Indicator, "BackgroundColor3", "Accent")
-        Corner(Indicator, 2)
+        Theme(Indicator, "Color", "Accent")
 
         local Page = Create("ScrollingFrame", {
             Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
@@ -753,7 +879,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         table.insert(Tabs, TabObj)
 
         Button.MouseEnter:Connect(function()
-            if ActiveTab ~= TabObj then Tween(Button, { BackgroundTransparency = 0.6 }, 0.15) end
+            if ActiveTab ~= TabObj then Tween(Button, { BackgroundTransparency = 0.93 }, 0.15) end
         end)
         Button.MouseLeave:Connect(function()
             if ActiveTab ~= TabObj then Tween(Button, { BackgroundTransparency = 1 }, 0.15) end
@@ -768,7 +894,9 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
         -- Section header
         function Tab:AddSection(text)
-            MakeLabel(Page, text, 13, Enum.Font.GothamBold, "Accent", { Size = UDim2.new(1, 0, 0, 24) })
+            MakeLabel(Page, string.upper(tostring(text)), 11, Enum.Font.GothamBold, "Accent", {
+                Size = UDim2.new(1, 0, 0, 26), TextYAlignment = Enum.TextYAlignment.Bottom
+            })
         end
 
         function Tab:AddDivider()
@@ -1437,7 +1565,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
             Settings.Scale = v
             SaveSettings()
         end)
-        Tab:AddToggle("Watermark", Settings.Watermark, function(v)
+        Tab:AddToggle("Dynamic Island", Settings.Watermark, function(v)
             Window:SetWatermark(v)
             Settings.Watermark = v
             SaveSettings()
