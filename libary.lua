@@ -16,7 +16,7 @@ local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-local GUI_NAME = "ModernUI"
+local GUI_NAME = "Voltrix"
 local FONT = Enum.Font.RobotoMono
 
 local function GetGuiParent()
