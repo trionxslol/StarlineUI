@@ -815,7 +815,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 local function Refresh()
                     Btn.TextColor3 = entry.Mode == mode
                         and CurrentTheme.Accent
-                        or CurrentTheme.SubText
+                        or CurrentTheme.Text
                 end
                 Refresh()
                 OnTheme(Refresh)
