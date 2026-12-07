@@ -668,6 +668,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
     local HotkeyPopup = nil
     local BindingTarget = nil
     local IsCapturingHotkey = false
+    local ActiveKeyButton = nil
+    local ActiveStatusLabel = nil
 
     local function MatchesHotkey(key, input)
         if not key then
@@ -677,6 +679,10 @@ function Library:CreateWindow(titleText, toggleKey, config)
     end
 
     local function SetHotkey(entry, key)
+        if entry.Kind == "Toggle" and entry.Mode == "Hold" and entry.Held then
+            entry.Held = false
+            entry.SetState(false, true, true)
+        end
         entry.Key = key
         entry.Held = false
     end
@@ -688,11 +694,13 @@ function Library:CreateWindow(titleText, toggleKey, config)
         end
         BindingTarget = nil
         IsCapturingHotkey = false
+        ActiveKeyButton = nil
+        ActiveStatusLabel = nil
         Library.Binding = false
     end
 
     local function OpenHotkeyPopup(entry)
-        if Destroyed or Library.Binding then
+        if Destroyed then
             return
         end
         CloseHotkeyPopup()
@@ -700,16 +708,19 @@ function Library:CreateWindow(titleText, toggleKey, config)
         BindingTarget = entry
         Library.Binding = true
 
-        local Overlay = Create("Frame", {
+        local Overlay = Create("TextButton", {
             Size = UDim2.fromScale(1, 1),
             BackgroundColor3 = Color3.new(0, 0, 0),
             BackgroundTransparency = 0.4,
+            Text = "",
+            AutoButtonColor = false,
             BorderSizePixel = 0,
             ZIndex = 80,
             Parent = ScreenGui,
         })
 
         HotkeyPopup = Overlay
+        Overlay.MouseButton1Click:Connect(CloseHotkeyPopup)
 
         local Popup = Create("Frame", {
             Size = UDim2.fromOffset(270, entry.Kind == "Toggle" and 190 or 145),
@@ -746,6 +757,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Close.MouseButton1Click:Connect(CloseHotkeyPopup)
 
         local KeyButton = Create("TextButton", {
+            Name = "KeyButton",
             Size = UDim2.new(1, -28, 0, 30),
             Position = UDim2.fromOffset(14, 43),
             Text = entry.Key and FormatKey(entry.Key) or "Click to bind",
@@ -761,17 +773,19 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Theme(KeyButton, "TextColor3", "Accent")
         Corner(KeyButton, 3)
         Stroke(KeyButton)
+        ActiveKeyButton = KeyButton
 
         local Status = MakeLabel(Popup, "Select a key for this control", 11, "SubText", {
             Position = UDim2.fromOffset(14, 78),
             Size = UDim2.new(1, -28, 0, 18),
             ZIndex = 82,
         })
+        ActiveStatusLabel = Status
 
         KeyButton.MouseButton1Click:Connect(function()
             IsCapturingHotkey = true
             KeyButton.Text = "..."
-            Status.Text = "Press any key..."
+            Status.Text = "Press any key (Esc to cancel)..."
         end)
 
         if entry.Kind == "Toggle" then
@@ -841,11 +855,6 @@ function Library:CreateWindow(titleText, toggleKey, config)
             KeyButton.Text = "Unbound"
             Status.Text = "Hotkey cleared"
         end)
-
-        Tween(Popup, {
-            Size = Popup.Size,
-            Position = UDim2.fromScale(0.5, 0.5),
-        }, 0.2)
     end
 
     Track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -854,6 +863,21 @@ function Library:CreateWindow(titleText, toggleKey, config)
         end
 
         if BindingTarget then
+            if input.KeyCode == Enum.KeyCode.Escape then
+                if IsCapturingHotkey then
+                    IsCapturingHotkey = false
+                    if ActiveKeyButton then
+                        ActiveKeyButton.Text = BindingTarget.Key and FormatKey(BindingTarget.Key) or "Click to bind"
+                    end
+                    if ActiveStatusLabel then
+                        ActiveStatusLabel.Text = "Capture cancelled"
+                    end
+                else
+                    CloseHotkeyPopup()
+                end
+                return
+            end
+
             if not IsCapturingHotkey then
                 return
             end
@@ -873,17 +897,18 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
             SetHotkey(BindingTarget, key)
             IsCapturingHotkey = false
-            Library.Binding = true
 
-            if HotkeyPopup then
-                local keyButton = HotkeyPopup:FindFirstChildWhichIsA("Frame")
-                if keyButton then
-                    local button = keyButton:FindFirstChildWhichIsA("TextButton")
-                    if button then
-                        button.Text = FormatKey(key)
-                    end
-                end
+            if ActiveKeyButton then
+                ActiveKeyButton.Text = FormatKey(key)
             end
+            if ActiveStatusLabel then
+                ActiveStatusLabel.Text = "Bound to " .. FormatKey(key)
+            end
+
+            BindingTarget = nil
+            task.defer(function()
+                Library.Binding = false
+            end)
             return
         end
 
@@ -896,7 +921,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 entry.Held = true
                 if entry.Kind == "Button" then
                     if entry.Callback then
-                        entry.Callback()
+                        pcall(entry.Callback)
                     end
                 elseif entry.Kind == "Toggle" then
                     if entry.Mode == "Hold" then
@@ -1074,7 +1099,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 Tween(Row, { BackgroundColor3 = CurrentTheme.Hover }, 0.35)
 
                 if callback then
-                    callback()
+                    pcall(callback)
                 end
             end)
 
@@ -1153,7 +1178,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
                 Render(true)
 
                 if fire and callback then
-                    callback(isOn)
+                    pcall(callback, isOn)
                 end
 
                 if notify then
