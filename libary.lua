@@ -34,13 +34,13 @@ local GuiParent = GetGuiParent()
 for _, parent in ipairs({ GuiParent, PlayerGui, CoreGui }) do
     pcall(function()
         for _, child in ipairs(parent:GetChildren()) do
-            if child:IsA("ScreenGui") and string.sub(child.Name, 1, 8) == "ModernUI" then
+            if child:IsA("ScreenGui") and string.sub(child.Name, 1, 7) == "Voltrix" then
                 child:Destroy()
             end
         end
     end)
 end
-local oldBlur = Lighting:FindFirstChild("ModernUIBlur")
+local oldBlur = Lighting:FindFirstChild("VoltrixBlur")
 if oldBlur then oldBlur:Destroy() end
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -309,7 +309,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
 
     local Blur
     if config.Blur == true then
-        Blur = Create("BlurEffect", { Name = "ModernUIBlur", Size = 0, Parent = Lighting })
+        Blur = Create("BlurEffect", { Name = "VoltrixBlur", Size = 0, Parent = Lighting })
     end
 
     local Holder = Create("Frame", {
@@ -646,7 +646,7 @@ function Library:CreateWindow(titleText, toggleKey, config)
     function Window:SetBlur(size)
         BlurSize = math.clamp(tonumber(size) or 0, 0, 56)
         if not Blur then
-            Blur = Create("BlurEffect", { Name = "ModernUIBlur", Size = 0, Parent = Lighting })
+            Blur = Create("BlurEffect", { Name = "VoltrixBlur", Size = 0, Parent = Lighting })
         end
         if IsOpen then Tween(Blur, { Size = BlurSize }, 0.25) end
     end
@@ -664,9 +664,271 @@ function Library:CreateWindow(titleText, toggleKey, config)
         Library:Notify(title, content, duration, kind)
     end
 
+    local Hotkeys = {}
+    local HotkeyPopup = nil
+    local BindingTarget = nil
+    local IsCapturingHotkey = false
+
+    local function MatchesHotkey(key, input)
+        if not key then
+            return false
+        end
+        return input.KeyCode == key or input.UserInputType == key
+    end
+
+    local function SetHotkey(entry, key)
+        entry.Key = key
+        entry.Held = false
+    end
+
+    local function CloseHotkeyPopup()
+        if HotkeyPopup then
+            HotkeyPopup:Destroy()
+            HotkeyPopup = nil
+        end
+        BindingTarget = nil
+        IsCapturingHotkey = false
+        Library.Binding = false
+    end
+
+    local function OpenHotkeyPopup(entry)
+        if Destroyed or Library.Binding then
+            return
+        end
+        CloseHotkeyPopup()
+
+        BindingTarget = entry
+        Library.Binding = true
+
+        local Overlay = Create("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundColor3 = Color3.new(0, 0, 0),
+            BackgroundTransparency = 0.4,
+            BorderSizePixel = 0,
+            ZIndex = 80,
+            Parent = ScreenGui,
+        })
+
+        HotkeyPopup = Overlay
+
+        local Popup = Create("Frame", {
+            Size = UDim2.fromOffset(270, entry.Kind == "Toggle" and 190 or 145),
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            BorderSizePixel = 0,
+            ZIndex = 81,
+            Parent = Overlay,
+        })
+
+        Theme(Popup, "BackgroundColor3", "Main")
+        Corner(Popup, 5)
+        Stroke(Popup)
+
+        MakeLabel(Popup, "HOTKEY SETTINGS", 14, "Text", {
+            Position = UDim2.fromOffset(14, 12),
+            Size = UDim2.new(1, -45, 0, 20),
+            ZIndex = 82,
+        })
+
+        local Close = Create("TextButton", {
+            Size = UDim2.fromOffset(25, 25),
+            Position = UDim2.new(1, -32, 0, 8),
+            Text = "×",
+            TextSize = 18,
+            Font = FONT,
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+            ZIndex = 83,
+            Parent = Popup,
+        })
+
+        Theme(Close, "TextColor3", "SubText")
+        Close.MouseButton1Click:Connect(CloseHotkeyPopup)
+
+        local KeyButton = Create("TextButton", {
+            Size = UDim2.new(1, -28, 0, 30),
+            Position = UDim2.fromOffset(14, 43),
+            Text = entry.Key and FormatKey(entry.Key) or "Click to bind",
+            TextSize = 12,
+            Font = FONT,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            ZIndex = 82,
+            Parent = Popup,
+        })
+
+        Theme(KeyButton, "BackgroundColor3", "Element")
+        Theme(KeyButton, "TextColor3", "Accent")
+        Corner(KeyButton, 3)
+        Stroke(KeyButton)
+
+        local Status = MakeLabel(Popup, "Select a key for this control", 11, "SubText", {
+            Position = UDim2.fromOffset(14, 78),
+            Size = UDim2.new(1, -28, 0, 18),
+            ZIndex = 82,
+        })
+
+        KeyButton.MouseButton1Click:Connect(function()
+            IsCapturingHotkey = true
+            KeyButton.Text = "..."
+            Status.Text = "Press any key..."
+        end)
+
+        if entry.Kind == "Toggle" then
+            MakeLabel(Popup, "Activation mode", 11, "SubText", {
+                Position = UDim2.fromOffset(14, 103),
+                Size = UDim2.new(1, -28, 0, 16),
+                ZIndex = 82,
+            })
+
+            local function MakeModeButton(name, x, mode)
+                local Btn = Create("TextButton", {
+                    Size = UDim2.fromOffset(112, 27),
+                    Position = UDim2.fromOffset(x, 123),
+                    Text = name,
+                    TextSize = 11,
+                    Font = FONT,
+                    AutoButtonColor = false,
+                    BorderSizePixel = 0,
+                    ZIndex = 82,
+                    Parent = Popup,
+                })
+
+                Theme(Btn, "BackgroundColor3", "Element")
+                Corner(Btn, 3)
+                Stroke(Btn)
+
+                local function Refresh()
+                    Btn.TextColor3 = entry.Mode == mode
+                        and CurrentTheme.Accent
+                        or CurrentTheme.SubText
+                end
+                Refresh()
+                OnTheme(Refresh)
+
+                Btn.MouseButton1Click:Connect(function()
+                    if entry.Mode == "Hold" and entry.Held then
+                        entry.Held = false
+                        entry.SetState(false, true, true)
+                    end
+                    entry.Mode = mode
+                    Refresh()
+                end)
+            end
+
+            MakeModeButton("Hold", 14, "Hold")
+            MakeModeButton("Toggle", 144, "Toggle")
+        end
+
+        local Clear = Create("TextButton", {
+            Size = UDim2.new(1, -28, 0, 25),
+            Position = UDim2.new(0, 14, 1, -35),
+            Text = "Clear binding",
+            TextSize = 11,
+            Font = FONT,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            ZIndex = 82,
+            Parent = Popup,
+        })
+
+        Theme(Clear, "BackgroundColor3", "Element")
+        Theme(Clear, "TextColor3", "SubText")
+        Corner(Clear, 3)
+
+        Clear.MouseButton1Click:Connect(function()
+            SetHotkey(entry, nil)
+            KeyButton.Text = "Unbound"
+            Status.Text = "Hotkey cleared"
+        end)
+
+        Tween(Popup, {
+            Size = Popup.Size,
+            Position = UDim2.fromScale(0.5, 0.5),
+        }, 0.2)
+    end
+
+    Track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if Destroyed then
+            return
+        end
+
+        if BindingTarget then
+            if not IsCapturingHotkey then
+                return
+            end
+
+            local key
+            if input.KeyCode ~= Enum.KeyCode.Unknown then
+                key = input.KeyCode
+            elseif input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.MouseButton2
+                or input.UserInputType == Enum.UserInputType.MouseButton3 then
+                key = input.UserInputType
+            end
+
+            if not key then
+                return
+            end
+
+            SetHotkey(BindingTarget, key)
+            IsCapturingHotkey = false
+            Library.Binding = true
+
+            if HotkeyPopup then
+                local keyButton = HotkeyPopup:FindFirstChildWhichIsA("Frame")
+                if keyButton then
+                    local button = keyButton:FindFirstChildWhichIsA("TextButton")
+                    if button then
+                        button.Text = FormatKey(key)
+                    end
+                end
+            end
+            return
+        end
+
+        if Library.Binding or not ShouldFire(input, gameProcessed) then
+            return
+        end
+
+        for _, entry in ipairs(Hotkeys) do
+            if entry.Key and MatchesHotkey(entry.Key, input) and not entry.Held then
+                entry.Held = true
+                if entry.Kind == "Button" then
+                    if entry.Callback then
+                        entry.Callback()
+                    end
+                elseif entry.Kind == "Toggle" then
+                    if entry.Mode == "Hold" then
+                        entry.SetState(true, true, true)
+                    else
+                        entry.SetState(not entry.GetState(), true, true)
+                    end
+                end
+            end
+        end
+    end))
+
+    Track(UserInputService.InputEnded:Connect(function(input)
+        if Destroyed then
+            return
+        end
+
+        for _, entry in ipairs(Hotkeys) do
+            if entry.Held and MatchesHotkey(entry.Key, input) then
+                entry.Held = false
+                if entry.Kind == "Toggle" and entry.Mode == "Hold" then
+                    entry.SetState(false, true, true)
+                end
+            end
+        end
+    end))
+
     function Window:Destroy()
         if Destroyed then return end
         Destroyed = true
+        CloseHotkeyPopup()
+        Library.Binding = false
         for _, c in ipairs(Connections) do
             if c and c.Connected then c:Disconnect() end
         end
@@ -789,64 +1051,174 @@ function Library:CreateWindow(titleText, toggleKey, config)
         function Tab:AddButton(text, callback)
             local Row, RowStroke = MakeRow(Page, 28)
             local Hit = MakeHit(Row)
+
             MakeLabel(Row, text, 13, "Text", {
-                Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Center
+                Size = UDim2.new(1, 0, 1, 0),
+                TextXAlignment = Enum.TextXAlignment.Center,
             })
+
             AddHover(Hit, Row, RowStroke)
+
+            local Entry = {
+                Kind = "Button",
+                Name = text,
+                Key = nil,
+                Held = false,
+                Callback = callback,
+            }
+
+            table.insert(Hotkeys, Entry)
+
             Hit.MouseButton1Click:Connect(function()
                 Row.BackgroundColor3 = CurrentTheme.Accent
                 Tween(Row, { BackgroundColor3 = CurrentTheme.Hover }, 0.35)
-                if callback then callback() end
+
+                if callback then
+                    callback()
+                end
             end)
+
+            Hit.MouseButton2Click:Connect(function()
+                OpenHotkeyPopup(Entry)
+            end)
+
+            return {
+                GetKey = function()
+                    return Entry.Key
+                end,
+                SetKey = function(key)
+                    SetHotkey(Entry, key)
+                end,
+            }
         end
 
         function Tab:AddToggle(text, default, callback, flag)
             local Row, RowStroke = MakeRow(Page, 28)
             local Hit = MakeHit(Row)
+
             AddHover(Hit, Row, RowStroke)
 
             local Box = Create("Frame", {
-                Size = UDim2.fromOffset(16, 16), Position = UDim2.new(0, 8, 0.5, -8), BorderSizePixel = 0, Parent = Row
+                Size = UDim2.fromOffset(16, 16),
+                Position = UDim2.new(0, 8, 0.5, -8),
+                BorderSizePixel = 0,
+                Parent = Row,
             })
+
             Theme(Box, "BackgroundColor3", "Main")
             Corner(Box, 3)
+
             local BoxStroke = Stroke(Box)
+
             local Fill = Create("Frame", {
-                Size = UDim2.fromOffset(0, 0), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                BorderSizePixel = 0, Parent = Box
+                Size = UDim2.fromOffset(0, 0),
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                BorderSizePixel = 0,
+                Parent = Box,
             })
+
             Theme(Fill, "BackgroundColor3", "Accent")
             Corner(Fill, 2)
 
             MakeLabel(Row, text, 13, "Text", {
-                Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 34, 0, 0)
+                Size = UDim2.new(1, -40, 1, 0),
+                Position = UDim2.new(0, 34, 0, 0),
             })
 
             local isOn = default == true
             local function Render(animate)
                 local t = animate and 0.18 or 0
                 local s = isOn and 8 or 0
-                Tween(Fill, { Size = UDim2.fromOffset(s, s) }, t)
-                Tween(BoxStroke, { Color = isOn and CurrentTheme.Accent or CurrentTheme.Stroke }, t)
+                Tween(Fill, {
+                    Size = UDim2.fromOffset(s, s),
+                }, t)
+
+                Tween(BoxStroke, {
+                    Color = isOn and CurrentTheme.Accent or CurrentTheme.Stroke,
+                }, t)
             end
+
             Render(false)
-            OnTheme(function() Render(true) end)
+            OnTheme(function()
+                Render(true)
+            end)
+
+            local function SetState(value, fire, notify)
+                value = value == true
+                if isOn == value then
+                    return
+                end
+                isOn = value
+                Render(true)
+
+                if fire and callback then
+                    callback(isOn)
+                end
+
+                if notify then
+                    if isOn then
+                        Library:Notify(text, "Enabled", 2, "success")
+                    else
+                        Library:Notify(text, "Disabled", 2, "warning")
+                    end
+                end
+            end
+
+            local Entry = {
+                Kind = "Toggle",
+                Name = text,
+                Key = nil,
+                Held = false,
+                Mode = "Toggle",
+                SetState = SetState,
+                GetState = function()
+                    return isOn
+                end,
+            }
+
+            table.insert(Hotkeys, Entry)
 
             Hit.MouseButton1Click:Connect(function()
-                isOn = not isOn
-                Render(true)
-                if callback then callback(isOn) end
+                SetState(not isOn, true, true)
+            end)
+
+            Hit.MouseButton2Click:Connect(function()
+                OpenHotkeyPopup(Entry)
             end)
 
             local Control = {
                 Set = function(value, fire)
-                    isOn = value == true
-                    Render(true)
-                    if fire and callback then callback(isOn) end
+                    SetState(value, fire == true, fire == true)
                 end,
-                Get = function() return isOn end
+                Get = function()
+                    return isOn
+                end,
+                GetKey = function()
+                    return Entry.Key
+                end,
+                SetKey = function(key)
+                    SetHotkey(Entry, key)
+                end,
+                GetMode = function()
+                    return Entry.Mode
+                end,
+                SetMode = function(mode)
+                    if mode ~= "Hold" and mode ~= "Toggle" then
+                        return
+                    end
+                    if Entry.Mode == "Hold" and Entry.Held then
+                        Entry.Held = false
+                        SetState(false, true, true)
+                    end
+                    Entry.Mode = mode
+                end,
             }
-            if flag then Library.Flags[flag] = Control end
+
+            if flag then
+                Library.Flags[flag] = Control
+            end
+
             return Control
         end
 
@@ -1357,8 +1729,8 @@ function Library:CreateWindow(titleText, toggleKey, config)
         return Tab
     end
 
-    local SETTINGS_FILE = "ModernUI_Settings.json"
-    local CONFIG_FOLDER = "ModernUI_Configs"
+    local SETTINGS_FILE = "Voltrix_Settings.json"
+    local CONFIG_FOLDER = "Voltrix_Configs"
 
     local function CanFile()
         return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
